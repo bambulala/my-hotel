@@ -1,0 +1,8 @@
+[
+ { "range_min": 1, "range_max": 5, "chance": 0.05 },
+ { "range_min": 6, "range_max": 13, "chance": 0.45 },
+ { "range_min": 14, "range_max": 21, "chance": 0.33 },
+ { "range_min": 22, "range_max": 30, "chance": 0.10 },
+ { "range_min": 31, "range_max": 45, "chance": 0.06 },
+ { "range_min": 46, "range_max": 75, "chance": 0.01 }
+]

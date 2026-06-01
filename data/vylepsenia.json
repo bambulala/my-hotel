@@ -1,0 +1,130 @@
+{
+  "upgrades": [
+	{
+	  "id": "hotel_reception_open",
+	  "name": "Otvoriť recepciu",
+	  "group": "Hotel",
+	  "section": "Recepcia",
+	  "price": 5000.0,
+	  "repeatable": false,
+	  "requires": [],
+	  "description": "Odomkne recepciu ako hotelovú časť a pripraví recepčné vylepšenia.",
+	  "effects": [
+		{"target": "hotel", "type": "unlock_facility", "value": "reception"},
+		{"target": "employees", "type": "unlock_section", "value": "Recepcia"}
+	  ]
+	},
+	{
+	  "id": "hotel_reception_computer",
+	  "name": "Nový počítač na recepcii",
+	  "group": "Hotel",
+	  "section": "Recepcia",
+	  "price": 8000.0,
+	  "repeatable": false,
+	  "requires": ["hotel_reception_open"],
+	  "description": "Pripraví recepciu na automatizáciu práce s rezerváciami.",
+	  "effects": [
+		{"target": "hotel", "type": "unlock_reception_tool", "value": "computer"}
+	  ]
+	},
+	{
+	  "id": "hotel_wellness_build",
+	  "name": "Postaviť wellness",
+	  "group": "Hotel",
+	  "section": "Wellness",
+	  "price": 50000.0,
+	  "repeatable": false,
+	  "requires": [],
+	  "description": "Odomkne wellness ako hotelovú časť a pripraví budúce wellness vylepšenia.",
+	  "effects": [
+		{"target": "hotel", "type": "unlock_facility", "value": "wellness"},
+		{"target": "reservations", "type": "demand_multiplier", "value": 1.2},
+		{"target": "rooms", "type": "price_bonus_percent", "value": 0.15},
+		{"target": "employees", "type": "unlock_section", "value": "Wellness"}
+	  ]
+	},
+	{
+	  "id": "hotel_bar_build",
+	  "name": "Otvoriť bar",
+	  "group": "Hotel",
+	  "section": "Bar",
+	  "price": 20000.0,
+	  "repeatable": false,
+	  "requires": [],
+	  "description": "Odomkne bar, budúce extra tržby a pracovné pozície v bare.",
+	  "effects": [
+		{"target": "hotel", "type": "unlock_facility", "value": "bar"},
+		{"target": "employees", "type": "unlock_section", "value": "Bar"},
+		{"target": "reservations", "type": "unlock_extra_spending", "value": "bar"}
+	  ]
+	},
+	{
+	  "id": "hotel_restaurant_build",
+	  "name": "Rozšíriť reštauráciu a kuchyňu",
+	  "group": "Hotel",
+	  "section": "Reštaurácia a kuchyňa",
+	  "price": 30000.0,
+	  "repeatable": false,
+	  "requires": [],
+	  "description": "Pripraví vyššie ceny stravy a budúce večere.",
+	  "effects": [
+		{"target": "services", "type": "unlock_dinner", "value": true},
+		{"target": "employees", "type": "unlock_section", "value": "Reštaurácia a kuchyňa"}
+	  ]
+	},
+	{
+	  "id": "hotel_conference_hall",
+	  "name": "Konferenčná sála",
+	  "group": "Hotel",
+	  "section": "Iné",
+	  "price": 75000.0,
+	  "repeatable": false,
+	  "requires": [],
+	  "description": "Odomkne konferenčné eventy a väčšie skupiny hostí.",
+	  "effects": [
+		{"target": "events", "type": "unlock_event_type", "value": "conference"},
+		{"target": "reservations", "type": "unlock_group_requests", "value": "conference"}
+	  ]
+	},
+	{
+	  "id": "housekeeping_better_vacuum",
+	  "name": "Lepšie vysávače",
+	  "group": "Hotel",
+	  "section": "Housekeeping",
+	  "price": 5000.0,
+	  "repeatable": false,
+	  "requires": [],
+	  "description": "Zníži potrebný čas upratovania pri pobytoch.",
+	  "effects": [
+		{"target": "employees", "type": "housekeeping_var_b_delta", "value": -0.08}
+	  ]
+	},
+	{
+	  "id": "employees_housekeeping_training",
+	  "name": "Školenie chyžných",
+	  "group": "Zamestnanci",
+	  "section": "Housekeeping",
+	  "price": 3000.0,
+	  "repeatable": false,
+	  "requires": [],
+	  "description": "Zvýši efektivitu housekeeping tímu.",
+	  "effects": [
+		{"target": "employees", "type": "housekeeping_var_a_delta", "value": -0.10},
+		{"target": "employees", "type": "housekeeping_var_b_delta", "value": -0.05}
+	  ]
+	},
+	{
+	  "id": "employees_reception_basic",
+	  "name": "Zamestnať recepčného",
+	  "group": "Zamestnanci",
+	  "section": "Recepcia",
+	  "price": 10000.0,
+	  "repeatable": false,
+	  "requires": ["hotel_reception_computer"],
+	  "description": "Odomkne automatické priraďovanie izieb cez recepciu.",
+	  "effects": [
+		{"target": "employees", "type": "unlock_auto_assignment", "value": 1}
+	  ]
+	}
+  ]
+}

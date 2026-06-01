@@ -1,0 +1,9 @@
+﻿{
+ "weekend_bonus": 0.5,
+ "holiday_bonus": 0.7,
+ "daily_reservations": {
+  "min": 8,
+  "max": 15,
+  "final_percent": 0.1
+ }
+}

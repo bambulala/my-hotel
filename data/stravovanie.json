@@ -1,0 +1,15 @@
+﻿{
+ "breakfast": {
+  "enabled": true,
+  "chance": 0.30,
+  "price_per_person_per_night": 2.0,
+  "currency": "EUR"
+ },
+ "dinner": {
+  "enabled": true,
+  "requires": "breakfast",
+  "chance": 0.00,
+  "price_per_person_per_night": 5.0,
+  "currency": "EUR"
+ }
+}

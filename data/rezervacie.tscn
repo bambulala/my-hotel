@@ -1,0 +1,12 @@
+[gd_scene format=3 uid="uid://x5h3cuh3c8bx"]
+
+[ext_resource type="Script" uid="uid://k7dctjy2d8a2" path="res://data/zoznam_rezervacii.gd" id="1_zoznam"]
+[ext_resource type="Script" uid="uid://3vuwxbukgucm" path="res://generovanie.gd" id="2_gen"]
+
+[node name="Rezervacie" type="Node" unique_id=1410988249]
+
+[node name="Generovanie" type="Node" parent="." unique_id=999539297]
+script = ExtResource("2_gen")
+
+[node name="Zoznam rezervacii" type="Node" parent="." unique_id=1470082364]
+script = ExtResource("1_zoznam")

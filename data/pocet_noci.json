@@ -1,0 +1,9 @@
+[
+ { "nights": 1, "chance": 0.35 },
+ { "nights": 2, "chance": 0.30 },
+ { "nights": 3, "chance": 0.20 },
+ { "nights": 4, "chance": 0.10 },
+ { "nights": 5, "chance": 0.05 },
+ { "nights": 6, "chance": 0.00 },
+ { "nights": 7, "chance": 0.00 }
+]

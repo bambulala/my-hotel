@@ -1,0 +1,34 @@
+[gd_scene format=3 uid="uid://ci2ui3qbneqkx"]
+
+[ext_resource type="Script" uid="uid://bjkqnca4qlq57" path="res://hotel_management.gd" id="1_hjng0"]
+[ext_resource type="PackedScene" uid="uid://x5h3cuh3c8bx" path="res://data/rezervacie.tscn" id="2_rezervacie"]
+[ext_resource type="PackedScene" path="res://data/kalendar.tscn" id="3_kalendar"]
+[ext_resource type="PackedScene" uid="uid://cavluebj6x73r" path="res://UI.tscn" id="4_ui"]
+[ext_resource type="PackedScene" path="res://data/zamestnanci.tscn" id="5_zamestnanci"]
+[ext_resource type="Script" path="res://data/hodnotenia.gd" id="6_hodnotenia"]
+[ext_resource type="Script" path="res://data/izby.gd" id="7_izby"]
+[ext_resource type="Script" path="res://data/vylepsenia.gd" id="8_vylepsenia"]
+[ext_resource type="Script" path="res://data/reklama.gd" id="9_reklama"]
+
+[node name="HotelManagement" type="Node" unique_id=567974692]
+script = ExtResource("1_hjng0")
+
+[node name="Rezervacie" parent="." unique_id=1410988249 instance=ExtResource("2_rezervacie")]
+
+[node name="Kalendar" parent="." unique_id=1273235002 instance=ExtResource("3_kalendar")]
+
+[node name="Izby" type="Node" parent="."]
+script = ExtResource("7_izby")
+
+[node name="Zamestnanci" parent="." instance=ExtResource("5_zamestnanci")]
+
+[node name="Hodnotenia" type="Node" parent="."]
+script = ExtResource("6_hodnotenia")
+
+[node name="Vylepsenia" type="Node" parent="."]
+script = ExtResource("8_vylepsenia")
+
+[node name="Reklama" type="Node" parent="."]
+script = ExtResource("9_reklama")
+
+[node name="UI" parent="." instance=ExtResource("4_ui")]

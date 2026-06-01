@@ -1,0 +1,1039 @@
+extends Node
+
+const UIButtonSignals = preload("res://ui_signaly_tlacidiel.gd")
+const ReservationAssignment = preload("res://priradovanie_rezervacii.gd")
+const UIReservations = preload("res://ui_rezervacie.gd")
+const UIEmployees = preload("res://ui_zamestnanci.gd")
+const UICalendar = preload("res://ui_kalendar.gd")
+
+class CalendarCanvas:
+	extends Control
+
+	var ui
+	var canvas_type = ""
+
+	func _draw():
+		if ui == null:
+			return
+		if ui.calendar_ui == null:
+			return
+		match canvas_type:
+			"header":
+				ui.calendar_ui.draw_header(self)
+			"rooms":
+				ui.calendar_ui.draw_rooms(self)
+			"body":
+				ui.calendar_ui.draw_body(self)
+
+const SECONDS_PER_DAY = 86400
+const SLOT_MORNING = "D"
+const SLOT_AFTERNOON = "P"
+const SLOT_MORNING_KEY = "doobeda"
+const SLOT_AFTERNOON_KEY = "poobede"
+const ROOM_COLUMN_WIDTH = 72
+const DAY_WIDTH = 72
+const DAY_HALF_WIDTH = DAY_WIDTH / 2
+const HEADER_HEIGHT = 36
+const ROOM_ROW_HEIGHT = 32
+const RESERVATION_VERTICAL_PADDING = 4
+const CALENDAR_FUTURE_DAYS = 270
+const RESERVATION_HISTORY_MONTHS = 3
+const INITIAL_RATING_VALUE = 1.0
+const RESERVATION_COLUMNS = 15
+const RESERVATION_COLUMN_WIDTHS = [42, 122, 150, 50, 50, 110, 110, 82, 86, 92, 86, 86, 90, 170, 86]
+const GLOBAL_STATUS_WIDTH = 274
+const GLOBAL_STATUS_RIGHT_MARGIN = 2
+const GLOBAL_STATUS_HEIGHT = 78
+const GLOBAL_STATUS_BOTTOM_OFFSET = 2
+const GLOBAL_CONTROL_GAP = 4
+const NEXT_DAY_BUTTON_HEIGHT = GLOBAL_STATUS_HEIGHT
+const NAV_BUTTON_SIZE = Vector2(132, 72)
+const NAV_SETTINGS_BUTTON_SIZE = Vector2(72, 72)
+const EMPLOYEE_FIXED_COLUMNS = 5
+const EMPLOYEE_FIXED_WIDTHS = [88, 110, 64, 58, 34]
+const EMPLOYEE_DAY_WIDTH = 38
+const EMPLOYEE_ROW_HEIGHT = 30
+var generator
+var reservation_source
+var calendar_manager
+var hotel_manager
+var ratings_manager
+var rooms_manager
+var reservations = []
+var calendar_days = []
+var calendar_rooms = []
+var calendar_cells = {}
+var refresh_deferred = false
+var calendar_header_grid: Control
+var calendar_room_grid: Control
+var calendar_body_grid: Control
+var reservations_header_scroll: ScrollContainer
+var reservations_header_grid: GridContainer
+var calendar_header_scroll: ScrollContainer
+var calendar_room_scroll: ScrollContainer
+var calendar_body_scroll: ScrollContainer
+var calendar_horizontal_scrollbar: HScrollBar
+var finance_content
+var global_date_label: Label
+var global_balance_label: Label
+var hotel_rating_label: Label
+var average_hotel_rating = 1.0
+var initial_rating_review_active = true
+var next_day_error_dialog: AcceptDialog
+var next_day_earnings_dialog: AcceptDialog
+var loan_warning_dialog: ConfirmationDialog
+var game_over_dialog: AcceptDialog
+var pending_finance_notification_after_summary = false
+var pending_finance_notification = {}
+var game_over_active = false
+var active_employee_section = "Housekeeping"
+var employees_sections_row: HBoxContainer
+var employees_schedule_split: HBoxContainer
+var employees_schedule_scroll: ScrollContainer
+var employees_fixed_scroll: ScrollContainer
+var employees_days_scroll: ScrollContainer
+var employees_fixed_grid: GridContainer
+var employees_days_grid: GridContainer
+var employees_schedule_grid: GridContainer
+var employees_manager
+var performance_debug_enabled = false
+var button_signals
+var assignment_manager
+var reservations_ui
+var employees_ui
+var calendar_ui
+
+@onready var calendar_screen = $Root/MainLayout/Screens/CalendarScreen
+@onready var reservations_screen = $Root/MainLayout/Screens/ReservationsScreen
+@onready var employees_screen = $Root/MainLayout/Screens/EmployeesScreen
+@onready var finance_screen = $Root/MainLayout/Screens/FinanceScreen
+@onready var settings_screen = $Root/MainLayout/Screens/SettingsScreen
+
+@onready var reservations_scroll = $Root/MainLayout/Screens/ReservationsScreen/ReservationsScroll
+@onready var reservations_grid = $Root/MainLayout/Screens/ReservationsScreen/ReservationsScroll/ReservationsGrid
+@onready var employees_grid = $Root/MainLayout/Screens/EmployeesScreen/EmployeesGrid
+@onready var employees_info = $Root/MainLayout/Screens/EmployeesScreen/Info
+
+@onready var calendar_button = $Root/MainLayout/BottomNav/CalendarButton
+@onready var reservations_button = $Root/MainLayout/BottomNav/ReservationsButton
+@onready var employees_button = $Root/MainLayout/BottomNav/EmployeesButton
+@onready var finance_button = $Root/MainLayout/BottomNav/FinanceButton
+@onready var settings_button = $Root/MainLayout/BottomNav/SettingsButton
+@onready var bottom_nav = $Root/MainLayout/BottomNav
+@onready var next_day_button = $Root/MainLayout/NextDayRow/NextDayButton
+
+
+func _ready():
+	print("ui debug: start UI")
+	setup_helper_nodes()
+	setup_buttons()
+	setup_calendar_layout()
+	setup_reservations_scroll()
+	setup_employees_layout()
+	setup_global_balance_display()
+	setup_next_day_dialogs()
+	await get_tree().process_frame
+	setup_data_sources()
+	setup_assignment_manager()
+	setup_hotel_manager_connection()
+	setup_finance_connection()
+	build_calendar_model()
+	load_reservations_from_source()
+	recalculate_average_hotel_rating()
+	refresh_all_views()
+	show_screen("calendar")
+	print("ui debug: UI pripravené")
+
+
+func setup_helper_nodes():
+	button_signals = get_node_or_null("UiSignalyTlacidiel")
+	if button_signals == null:
+		button_signals = UIButtonSignals.new()
+		button_signals.name = "UiSignalyTlacidiel"
+		add_child(button_signals)
+	assignment_manager = get_node_or_null("PriradovanieRezervacii")
+	if assignment_manager == null:
+		assignment_manager = ReservationAssignment.new()
+		assignment_manager.name = "PriradovanieRezervacii"
+		add_child(assignment_manager)
+	reservations_ui = get_node_or_null("UiRezervacie")
+	if reservations_ui == null:
+		reservations_ui = UIReservations.new()
+		reservations_ui.name = "UiRezervacie"
+		add_child(reservations_ui)
+	employees_ui = get_node_or_null("UiZamestnanci")
+	if employees_ui == null:
+		employees_ui = UIEmployees.new()
+		employees_ui.name = "UiZamestnanci"
+		add_child(employees_ui)
+	calendar_ui = get_node_or_null("UiKalendar")
+	if calendar_ui == null:
+		calendar_ui = UICalendar.new()
+		calendar_ui.name = "UiKalendar"
+		add_child(calendar_ui)
+	if reservations_ui != null and reservations_ui.has_method("setup"):
+		reservations_ui.setup(self)
+	if employees_ui != null and employees_ui.has_method("setup"):
+		employees_ui.setup(self)
+	if calendar_ui != null and calendar_ui.has_method("setup"):
+		calendar_ui.setup(self)
+
+
+func setup_assignment_manager():
+	if assignment_manager != null and assignment_manager.has_method("setup"):
+		assignment_manager.setup(reservation_source, rooms_manager)
+	if reservations_ui != null and reservations_ui.has_method("setup"):
+		reservations_ui.setup(self)
+	if employees_ui != null and employees_ui.has_method("setup"):
+		employees_ui.setup(self)
+	if calendar_ui != null and calendar_ui.has_method("setup"):
+		calendar_ui.setup(self)
+
+
+func setup_buttons():
+	if button_signals != null and button_signals.has_method("setup"):
+		button_signals.setup(self)
+
+func position_next_day_button_overlay():
+	var root = $Root
+	var row = next_day_button.get_parent()
+	if row.get_parent() != root:
+		row.get_parent().remove_child(row)
+		root.add_child(row)
+	row.name = "NextDayOverlay"
+	row.anchor_left = 1.0
+	row.anchor_right = 1.0
+	row.anchor_top = 1.0
+	row.anchor_bottom = 1.0
+	row.offset_left = -(GLOBAL_STATUS_WIDTH + GLOBAL_STATUS_RIGHT_MARGIN)
+	row.offset_right = -GLOBAL_STATUS_RIGHT_MARGIN
+	row.offset_top = -(GLOBAL_STATUS_BOTTOM_OFFSET + NEXT_DAY_BUTTON_HEIGHT)
+	row.offset_bottom = -GLOBAL_STATUS_BOTTOM_OFFSET
+	row.custom_minimum_size = Vector2(GLOBAL_STATUS_WIDTH, NEXT_DAY_BUTTON_HEIGHT)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	row.size_flags_vertical = Control.SIZE_SHRINK_END
+
+
+func setup_next_day_dialogs():
+	next_day_error_dialog = AcceptDialog.new()
+	next_day_error_dialog.title = "Ďalší deň"
+	next_day_error_dialog.ok_button_text = "OK"
+	add_child(next_day_error_dialog)
+
+	next_day_earnings_dialog = AcceptDialog.new()
+	next_day_earnings_dialog.title = "Odchody hostí"
+	next_day_earnings_dialog.ok_button_text = "OK"
+	next_day_earnings_dialog.confirmed.connect(_on_earnings_dialog_confirmed)
+	add_child(next_day_earnings_dialog)
+
+	loan_warning_dialog = ConfirmationDialog.new()
+	loan_warning_dialog.title = "Nedostatok peňazí"
+	loan_warning_dialog.ok_button_text = "Pôžička"
+	loan_warning_dialog.cancel_button_text = "Späť"
+	loan_warning_dialog.confirmed.connect(_on_loan_warning_confirmed)
+	add_child(loan_warning_dialog)
+
+	game_over_dialog = AcceptDialog.new()
+	game_over_dialog.title = "Game over"
+	game_over_dialog.ok_button_text = "OK"
+	add_child(game_over_dialog)
+
+
+func setup_hotel_manager_connection():
+	if hotel_manager == null:
+		push_warning("ui debug: HotelManagement manager nenajdeny, tlacidlo dalsi den nebude mat logiku")
+		return
+	var blocked_callable = Callable(self, "_on_manager_next_day_blocked")
+	if hotel_manager.has_signal("next_day_blocked") and not hotel_manager.next_day_blocked.is_connected(blocked_callable):
+		hotel_manager.next_day_blocked.connect(blocked_callable)
+	var day_processed_callable = Callable(self, "_on_manager_day_processed")
+	if hotel_manager.has_signal("day_processed") and not hotel_manager.day_processed.is_connected(day_processed_callable):
+		hotel_manager.day_processed.connect(day_processed_callable)
+	var game_over_callable = Callable(self, "_on_manager_game_over_requested")
+	if hotel_manager.has_signal("game_over_requested") and not hotel_manager.game_over_requested.is_connected(game_over_callable):
+		hotel_manager.game_over_requested.connect(game_over_callable)
+
+
+func _on_manager_next_day_blocked(message: String):
+	show_next_day_error(message)
+
+
+func _on_manager_game_over_requested(message: String):
+	show_game_over(message)
+
+
+func _on_manager_day_processed(summary: Dictionary):
+	pending_finance_notification = summary.get("finance_notification", {})
+	pending_finance_notification_after_summary = true
+	next_day_earnings_dialog.title = "Súhrn dňa"
+	next_day_earnings_dialog.dialog_text = build_next_day_summary_text(summary)
+	next_day_earnings_dialog.popup_centered()
+
+
+func build_next_day_summary_text(summary: Dictionary) -> String:
+	var lines = []
+	lines.append("Dátum: " + format_ui_date(int(summary.get("new_date", Datum.get_timestamp()))))
+	lines.append("Zarobené: " + format_table_price(float(summary.get("earned", 0.0))))
+	lines.append("Odchody: " + str(int(summary.get("departures", 0))))
+	lines.append("Príchody: " + str(int(summary.get("arrivals", 0))))
+	lines.append("Nové rezervácie: " + str(int(summary.get("new_reservations", 0))))
+	lines.append("Recenzie: " + str(int(summary.get("reviews", 0))))
+	if int(summary.get("rejected_removed", 0)) > 0:
+		lines.append("Vymazané odmietnuté rezervácie: " + str(int(summary.get("rejected_removed", 0))))
+	if int(summary.get("old_removed", 0)) > 0:
+		lines.append("Archivované staré rezervácie: " + str(int(summary.get("old_removed", 0))))
+	if bool(summary.get("month_closed", false)):
+		lines.append("Mesačné financie boli uzavreté.")
+	var events = summary.get("events", [])
+	if events is Array and not events.is_empty():
+		lines.append("")
+		lines.append("Udalosti:")
+		for event in events:
+			lines.append("- " + str(event))
+	return "\n".join(lines)
+
+
+func show_next_day_error(text: String):
+	next_day_error_dialog.dialog_text = text
+	next_day_error_dialog.popup_centered()
+	print("ui debug: Next day stop - ", text)
+
+
+func recalculate_average_hotel_rating():
+	if hotel_manager != null and hotel_manager.has_method("recalculate_average_hotel_rating"):
+		average_hotel_rating = float(hotel_manager.recalculate_average_hotel_rating())
+	elif ratings_manager != null and ratings_manager.has_method("get_average_hotel_rating"):
+		average_hotel_rating = float(ratings_manager.get_average_hotel_rating())
+	else:
+		average_hotel_rating = INITIAL_RATING_VALUE
+	update_global_rating_label()
+
+func format_rating_value(value: float) -> String:
+	return ("%.2f" % value).replace(".", ",")
+
+
+func set_review_rating_shift(value: float):
+	if ratings_manager != null and ratings_manager.has_method("set_review_rating_shift"):
+		ratings_manager.set_review_rating_shift(value)
+
+
+func refresh_finances_after_day_change():
+	if finance_content != null and finance_content.has_method("refresh_finances"):
+		finance_content.refresh_finances()
+	update_global_balance_label()
+
+
+func _on_earnings_dialog_confirmed():
+	if pending_finance_notification_after_summary:
+		pending_finance_notification_after_summary = false
+		check_balance_after_next_day()
+
+
+func check_balance_after_next_day():
+	var notification = pending_finance_notification
+	pending_finance_notification = {}
+	if not (notification is Dictionary) or notification.is_empty():
+		return
+	var notification_type = str(notification.get("type", ""))
+	var message = str(notification.get("message", ""))
+	if notification_type == "game_over":
+		show_game_over(message)
+		return
+	if notification_type == "loan_warning":
+		loan_warning_dialog.dialog_text = message
+		loan_warning_dialog.popup_centered()
+
+func _on_loan_warning_confirmed():
+	show_screen("finance")
+	if finance_content != null and finance_content.has_method("show_detail_view"):
+		finance_content.show_detail_view("Pôžička")
+
+
+func show_game_over(text: String):
+	game_over_active = true
+	next_day_button.disabled = true
+	game_over_dialog.dialog_text = text + "\nGame over."
+	game_over_dialog.popup_centered()
+	print("ui debug: GAME OVER - ", text)
+
+
+func setup_calendar_layout():
+	var title = calendar_screen.get_node_or_null("Title")
+	if title != null:
+		title.visible = false
+
+	var old_scroll = calendar_screen.get_node_or_null("CalendarScroll")
+	if old_scroll != null:
+		old_scroll.visible = false
+
+	var frame = calendar_screen.get_node_or_null("CalendarFrame")
+	if frame == null:
+		frame = VBoxContainer.new()
+		frame.name = "CalendarFrame"
+		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		calendar_screen.add_child(frame)
+
+	var header_row = frame.get_node_or_null("HeaderRow")
+	if header_row == null:
+		header_row = HBoxContainer.new()
+		header_row.name = "HeaderRow"
+		frame.add_child(header_row)
+
+	var corner = header_row.get_node_or_null("HeaderCorner")
+	if corner == null:
+		corner = Label.new()
+		corner.name = "HeaderCorner"
+		corner.custom_minimum_size = Vector2(ROOM_COLUMN_WIDTH, HEADER_HEIGHT)
+		header_row.add_child(corner)
+
+	calendar_header_scroll = header_row.get_node_or_null("CalendarHeaderScroll")
+	if calendar_header_scroll == null:
+		calendar_header_scroll = ScrollContainer.new()
+		calendar_header_scroll.name = "CalendarHeaderScroll"
+		calendar_header_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		calendar_header_scroll.custom_minimum_size = Vector2(0, HEADER_HEIGHT)
+		calendar_header_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+		calendar_header_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		header_row.add_child(calendar_header_scroll)
+
+	calendar_header_grid = calendar_header_scroll.get_node_or_null("CalendarHeaderGrid")
+	if calendar_header_grid == null:
+		calendar_header_grid = CalendarCanvas.new()
+		calendar_header_grid.name = "CalendarHeaderGrid"
+		calendar_header_scroll.add_child(calendar_header_grid)
+	calendar_header_grid.set("ui", self)
+	calendar_header_grid.set("canvas_type", "header")
+
+	var body_row = frame.get_node_or_null("BodyRow")
+	if body_row == null:
+		body_row = HBoxContainer.new()
+		body_row.name = "BodyRow"
+		body_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		frame.add_child(body_row)
+
+	calendar_room_scroll = body_row.get_node_or_null("CalendarRoomScroll")
+	if calendar_room_scroll == null:
+		calendar_room_scroll = ScrollContainer.new()
+		calendar_room_scroll.name = "CalendarRoomScroll"
+		calendar_room_scroll.custom_minimum_size = Vector2(ROOM_COLUMN_WIDTH, 0)
+		calendar_room_scroll.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		calendar_room_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		calendar_room_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		calendar_room_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+		body_row.add_child(calendar_room_scroll)
+
+	calendar_room_grid = calendar_room_scroll.get_node_or_null("CalendarRoomGrid")
+	if calendar_room_grid == null:
+		calendar_room_grid = CalendarCanvas.new()
+		calendar_room_grid.name = "CalendarRoomGrid"
+		calendar_room_grid.custom_minimum_size = Vector2(ROOM_COLUMN_WIDTH, 0)
+		calendar_room_scroll.add_child(calendar_room_grid)
+	calendar_room_grid.set("ui", self)
+	calendar_room_grid.set("canvas_type", "rooms")
+
+	calendar_body_scroll = body_row.get_node_or_null("CalendarBodyScroll")
+	if calendar_body_scroll == null:
+		calendar_body_scroll = ScrollContainer.new()
+		calendar_body_scroll.name = "CalendarBodyScroll"
+		calendar_body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		calendar_body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		calendar_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+		calendar_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+		body_row.add_child(calendar_body_scroll)
+	else:
+		calendar_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+		calendar_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+
+	calendar_body_grid = calendar_body_scroll.get_node_or_null("CalendarBodyGrid")
+	if calendar_body_grid == null:
+		calendar_body_grid = CalendarCanvas.new()
+		calendar_body_grid.name = "CalendarBodyGrid"
+		calendar_body_scroll.add_child(calendar_body_grid)
+	calendar_body_grid.set("ui", self)
+	calendar_body_grid.set("canvas_type", "body")
+
+	var scroll_row = frame.get_node_or_null("CalendarHorizontalScrollRow")
+	if scroll_row == null:
+		scroll_row = HBoxContainer.new()
+		scroll_row.name = "CalendarHorizontalScrollRow"
+		scroll_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		frame.add_child(scroll_row)
+	var scroll_spacer = scroll_row.get_node_or_null("CalendarHorizontalScrollSpacer")
+	if scroll_spacer == null:
+		scroll_spacer = Control.new()
+		scroll_spacer.name = "CalendarHorizontalScrollSpacer"
+		scroll_spacer.custom_minimum_size = Vector2(ROOM_COLUMN_WIDTH, 16)
+		scroll_row.add_child(scroll_spacer)
+	calendar_horizontal_scrollbar = scroll_row.get_node_or_null("CalendarHorizontalScrollBar")
+	if calendar_horizontal_scrollbar == null:
+		calendar_horizontal_scrollbar = HScrollBar.new()
+		calendar_horizontal_scrollbar.name = "CalendarHorizontalScrollBar"
+		calendar_horizontal_scrollbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll_row.add_child(calendar_horizontal_scrollbar)
+	var h_sync_callable = Callable(self, "_on_calendar_horizontal_scrollbar_changed")
+	if calendar_horizontal_scrollbar != null and not calendar_horizontal_scrollbar.value_changed.is_connected(h_sync_callable):
+		calendar_horizontal_scrollbar.value_changed.connect(h_sync_callable)
+	var body_v_scroll = calendar_body_scroll.get_v_scroll_bar()
+	var v_sync_callable = Callable(self, "_sync_calendar_room_scroll")
+	if body_v_scroll != null and not body_v_scroll.value_changed.is_connected(v_sync_callable):
+		body_v_scroll.value_changed.connect(v_sync_callable)
+	var resize_callable = Callable(self, "update_calendar_horizontal_scrollbar")
+	if not calendar_body_scroll.resized.is_connected(resize_callable):
+		calendar_body_scroll.resized.connect(resize_callable)
+	var wheel_callable = Callable(self, "_on_calendar_body_scroll_gui_input")
+	if not calendar_body_scroll.gui_input.is_connected(wheel_callable):
+		calendar_body_scroll.gui_input.connect(wheel_callable)
+
+	print("ui debug: layout kalendára pripravený")
+
+
+func setup_reservations_scroll():
+	if reservations_scroll == null:
+		return
+	reservations_header_scroll = reservations_screen.get_node_or_null("ReservationsHeaderScroll")
+	if reservations_header_scroll == null:
+		reservations_header_scroll = ScrollContainer.new()
+		reservations_header_scroll.name = "ReservationsHeaderScroll"
+		reservations_header_scroll.custom_minimum_size = Vector2(0, 30)
+		reservations_header_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		reservations_header_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+		reservations_header_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		reservations_screen.add_child(reservations_header_scroll)
+		reservations_screen.move_child(reservations_header_scroll, reservations_scroll.get_index())
+	reservations_header_grid = reservations_header_scroll.get_node_or_null("ReservationsHeaderGrid")
+	if reservations_header_grid == null:
+		reservations_header_grid = GridContainer.new()
+		reservations_header_grid.name = "ReservationsHeaderGrid"
+		reservations_header_scroll.add_child(reservations_header_grid)
+	reservations_header_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reservations_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reservations_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	reservations_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+	var wheel_callable = Callable(self, "_on_reservations_scroll_gui_input")
+	if not reservations_scroll.gui_input.is_connected(wheel_callable):
+		reservations_scroll.gui_input.connect(wheel_callable)
+	var sync_callable = Callable(self, "_sync_reservations_header_scroll")
+	var h_scroll = reservations_scroll.get_h_scroll_bar()
+	if h_scroll != null and not h_scroll.value_changed.is_connected(sync_callable):
+		h_scroll.value_changed.connect(sync_callable)
+
+
+func setup_employees_layout():
+	if employees_ui != null and employees_ui.has_method("setup_layout"):
+		employees_ui.setup_layout()
+
+func populate_employee_section_buttons():
+	if employees_ui != null and employees_ui.has_method("populate_section_buttons"):
+		employees_ui.populate_section_buttons()
+
+func _on_reservations_scroll_gui_input(event: InputEvent):
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if event.shift_pressed:
+				reservations_scroll.scroll_horizontal += 80
+			else:
+				reservations_scroll.scroll_vertical += 40
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			if event.shift_pressed:
+				reservations_scroll.scroll_horizontal = max(reservations_scroll.scroll_horizontal - 80, 0)
+			else:
+				reservations_scroll.scroll_vertical = max(reservations_scroll.scroll_vertical - 40, 0)
+			get_viewport().set_input_as_handled()
+
+
+func _sync_reservations_header_scroll(value: float):
+	if reservations_header_scroll == null:
+		return
+	var header_h_scroll = reservations_header_scroll.get_h_scroll_bar()
+	if header_h_scroll != null:
+		header_h_scroll.value = value
+
+
+func _sync_calendar_header_scroll(value: float):
+	if calendar_header_scroll == null:
+		return
+	var header_h_scroll = calendar_header_scroll.get_h_scroll_bar()
+	if header_h_scroll != null:
+		header_h_scroll.value = value
+
+
+func _sync_calendar_room_scroll(value: float):
+	if calendar_room_scroll != null:
+		calendar_room_scroll.scroll_vertical = int(value)
+
+
+func _on_calendar_horizontal_scrollbar_changed(value: float):
+	if calendar_body_scroll != null:
+		calendar_body_scroll.scroll_horizontal = int(value)
+	_sync_calendar_header_scroll(value)
+
+
+func _on_calendar_body_scroll_gui_input(event: InputEvent):
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			calendar_body_scroll.scroll_vertical += ROOM_ROW_HEIGHT
+			_sync_calendar_room_scroll(calendar_body_scroll.scroll_vertical)
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			calendar_body_scroll.scroll_vertical = max(calendar_body_scroll.scroll_vertical - ROOM_ROW_HEIGHT, 0)
+			_sync_calendar_room_scroll(calendar_body_scroll.scroll_vertical)
+			get_viewport().set_input_as_handled()
+
+
+func setup_global_balance_display():
+	var root = $Root
+
+	var panel = PanelContainer.new()
+	panel.name = "GlobalStatusPanel"
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = -(GLOBAL_STATUS_WIDTH * 2 + GLOBAL_CONTROL_GAP + GLOBAL_STATUS_RIGHT_MARGIN)
+	panel.offset_right = -(GLOBAL_STATUS_WIDTH + GLOBAL_CONTROL_GAP + GLOBAL_STATUS_RIGHT_MARGIN)
+	panel.offset_top = -(GLOBAL_STATUS_BOTTOM_OFFSET + GLOBAL_STATUS_HEIGHT)
+	panel.offset_bottom = -GLOBAL_STATUS_BOTTOM_OFFSET
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 0.90, 0.48)
+	style.border_color = Color(0.42, 0.31, 0.05)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(12)
+	panel.add_theme_stylebox_override("panel", style)
+	root.add_child(panel)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	panel.add_child(margin)
+
+	var column = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_child(column)
+
+	var top_row = HBoxContainer.new()
+	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(top_row)
+
+	var date_box = PanelContainer.new()
+	date_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	date_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	date_box.custom_minimum_size = Vector2(176, 30)
+	var date_style = StyleBoxFlat.new()
+	date_style.bg_color = Color.WHITE
+	date_style.border_color = Color(0.42, 0.31, 0.05)
+	date_style.set_border_width_all(1)
+	date_box.add_theme_stylebox_override("panel", date_style)
+	top_row.add_child(date_box)
+
+	global_date_label = Label.new()
+	global_date_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	global_date_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	global_date_label.add_theme_color_override("font_color", Color.BLACK)
+	global_date_label.add_theme_font_size_override("font_size", 18)
+	date_box.add_child(global_date_label)
+
+	var rating_box = PanelContainer.new()
+	rating_box.custom_minimum_size = Vector2(82, 30)
+	rating_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var rating_style = StyleBoxFlat.new()
+	rating_style.bg_color = Color(0.78, 0.90, 1.0)
+	rating_style.border_color = Color(0.32, 0.48, 0.72)
+	rating_style.set_border_width_all(1)
+	rating_box.add_theme_stylebox_override("panel", rating_style)
+	top_row.add_child(rating_box)
+
+	hotel_rating_label = Label.new()
+	hotel_rating_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hotel_rating_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hotel_rating_label.add_theme_color_override("font_color", Color.BLACK)
+	hotel_rating_label.add_theme_font_size_override("font_size", 18)
+	rating_box.add_child(hotel_rating_label)
+
+	var money_box = PanelContainer.new()
+	money_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	money_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var money_style = StyleBoxFlat.new()
+	money_style.bg_color = Color(1.0, 0.90, 0.48)
+	money_style.border_color = Color(0.42, 0.31, 0.05)
+	money_style.set_border_width_all(1)
+	money_box.add_theme_stylebox_override("panel", money_style)
+	column.add_child(money_box)
+
+	global_balance_label = Label.new()
+	global_balance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	global_balance_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	global_balance_label.add_theme_color_override("font_color", Color.BLACK)
+	global_balance_label.add_theme_font_size_override("font_size", 20)
+	money_box.add_child(global_balance_label)
+
+	update_global_balance_label()
+
+
+func setup_finance_connection():
+	finance_content = finance_screen.get_node_or_null("FinanceContent")
+	if finance_content == null:
+		return
+	if finance_content.has_signal("balance_changed"):
+		var balance_callable = Callable(self, "_on_finance_balance_changed")
+		if not finance_content.balance_changed.is_connected(balance_callable):
+			finance_content.balance_changed.connect(balance_callable)
+	if finance_content.has_signal("rooms_changed"):
+		var rooms_callable = Callable(self, "_on_finance_rooms_changed")
+		if rooms_manager == null and not finance_content.rooms_changed.is_connected(rooms_callable):
+			finance_content.rooms_changed.connect(rooms_callable)
+	update_global_balance_label()
+
+
+func _on_finance_balance_changed(value):
+	update_global_balance_label(float(value))
+
+
+func _on_finance_rooms_changed():
+	var start = Time.get_ticks_msec()
+	var previous_perf_debug = performance_debug_enabled
+	performance_debug_enabled = true
+	setup_assignment_manager()
+	build_calendar_model()
+	refresh_all_views()
+	performance_debug_enabled = previous_perf_debug
+	print("ui perf: finance rooms_changed total ", Time.get_ticks_msec() - start, " ms")
+
+
+func _on_rooms_manager_changed():
+	var start = Time.get_ticks_msec()
+	var previous_perf_debug = performance_debug_enabled
+	performance_debug_enabled = true
+	setup_assignment_manager()
+	build_calendar_model()
+	refresh_all_views()
+	performance_debug_enabled = previous_perf_debug
+	print("ui perf: rooms_changed total ", Time.get_ticks_msec() - start, " ms")
+
+
+func update_global_balance_label(value = null):
+	if global_balance_label == null:
+		return
+	update_global_date_label()
+	update_global_rating_label()
+	var shown_value = 50000.0
+	if value != null:
+		shown_value = float(value)
+	elif finance_content != null and "current_balance" in finance_content:
+		shown_value = float(finance_content.current_balance)
+	global_balance_label.text = format_table_price(shown_value)
+
+
+func update_global_date_label():
+	if global_date_label == null:
+		return
+	global_date_label.text = format_ui_date(Datum.get_timestamp())
+
+
+func update_global_rating_label():
+	if hotel_rating_label == null:
+		return
+	hotel_rating_label.text = "★ " + format_rating_value(average_hotel_rating)
+
+
+func setup_data_sources():
+	hotel_manager = get_node_or_null("/root/HotelManagement")
+	generator = get_node_or_null("/root/HotelManagement/Rezervacie/Generovanie")
+	reservation_source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
+	calendar_manager = get_node_or_null("/root/HotelManagement/Kalendar")
+	ratings_manager = get_node_or_null("/root/HotelManagement/Hodnotenia")
+	rooms_manager = get_node_or_null("/root/HotelManagement/Izby")
+	employees_manager = get_node_or_null("/root/HotelManagement/Zamestnanci")
+	if generator != null and generator.has_method("load_generation_data"):
+		generator.load_generation_data()
+	if rooms_manager != null and rooms_manager.has_signal("rooms_changed"):
+		var rooms_callable = Callable(self, "_on_rooms_manager_changed")
+		if not rooms_manager.rooms_changed.is_connected(rooms_callable):
+			rooms_manager.rooms_changed.connect(rooms_callable)
+	if generator != null:
+		print("ui debug: generator path: ", generator.get_path())
+	else:
+		push_warning("ui debug: Generovanie node nenájdený")
+	if reservation_source != null:
+		print("ui debug: zdroj rezervácií path: ", reservation_source.get_path())
+	else:
+		push_warning("ui debug: zdroj rezervácií nenájdený")
+	if employees_manager != null:
+		print("ui debug: zamestnanci manager path: ", employees_manager.get_path())
+		populate_employee_section_buttons()
+	else:
+		push_warning("ui debug: Zamestnanci node nenájdený, obrazovka zamestnancov použije prázdne UI")
+
+
+func load_reservations_from_source():
+	if reservation_source != null and "all_reservations" in reservation_source:
+		reservations = reservation_source.all_reservations
+		print("ui debug: načítané rezervácie zo zdroja: ", reservations.size())
+	if reservations.is_empty():
+		print("ui debug: zoznam rezervácií je prázdny")
+
+
+func build_calendar_model():
+	var source_rooms = []
+	if rooms_manager != null and rooms_manager.has_method("get_calendar_rooms"):
+		source_rooms = rooms_manager.get_calendar_rooms()
+	if calendar_manager != null and calendar_manager.has_method("setup_model"):
+		calendar_manager.setup_model(source_rooms, reservations, CALENDAR_FUTURE_DAYS)
+		calendar_rooms = calendar_manager.get_rooms()
+		calendar_days = calendar_manager.get_days()
+	else:
+		push_error("ui debug: Kalendar manager sa nenasiel, model kalendara sa nevytvoril")
+		calendar_rooms.clear()
+		calendar_days.clear()
+
+
+func create_date(year: int, month: int, day: int) -> int:
+	return Time.get_unix_time_from_datetime_dict({
+		"year": year,
+		"month": month,
+		"day": day,
+		"hour": 0,
+		"minute": 0,
+		"second": 0
+	})
+
+
+func refresh_all_views():
+	var start = Time.get_ticks_msec() if performance_debug_enabled else 0
+	populate_calendar_view()
+	log_performance_step("calendar view", start)
+	start = Time.get_ticks_msec() if performance_debug_enabled else 0
+	populate_reservations_view()
+	log_performance_step("reservations view", start)
+	start = Time.get_ticks_msec() if performance_debug_enabled else 0
+	populate_employees_view()
+	log_performance_step("employees view", start)
+
+
+func log_performance_step(label: String, start_msec: int):
+	if not performance_debug_enabled:
+		return
+	print("ui perf: ", label, " ", Time.get_ticks_msec() - start_msec, " ms")
+
+
+func populate_calendar_view():
+	if calendar_ui != null and calendar_ui.has_method("populate_view"):
+		calendar_ui.populate_view()
+
+func update_calendar_horizontal_scrollbar():
+	if calendar_horizontal_scrollbar == null or calendar_body_scroll == null:
+		return
+	var content_width = float(calendar_days.size() * DAY_WIDTH)
+	var viewport_width = max(calendar_body_scroll.size.x, 1.0)
+	var max_scroll = max(content_width - viewport_width, 0.0)
+	calendar_horizontal_scrollbar.min_value = 0.0
+	calendar_horizontal_scrollbar.max_value = max_scroll + viewport_width
+	calendar_horizontal_scrollbar.page = viewport_width
+	calendar_horizontal_scrollbar.step = DAY_HALF_WIDTH
+	calendar_horizontal_scrollbar.visible = max_scroll > 0.0
+	calendar_body_scroll.scroll_horizontal = int(clamp(float(calendar_body_scroll.scroll_horizontal), 0.0, max_scroll))
+	calendar_horizontal_scrollbar.value = calendar_body_scroll.scroll_horizontal
+	_sync_calendar_header_scroll(calendar_body_scroll.scroll_horizontal)
+
+
+func format_ui_date(timestamp) -> String:
+	if timestamp == null:
+		return "?"
+	if generator != null and generator.has_method("format_date"):
+		return generator.format_date(timestamp)
+	var d = Time.get_datetime_dict_from_unix_time(int(timestamp))
+	return "%02d.%02d.%04d" % [d.day, d.month, d.year]
+
+
+func format_ui_price(value: float) -> String:
+	if generator != null and generator.has_method("format_price"):
+		return generator.format_price(value)
+	return "%.2f EUR" % value
+
+
+func format_table_price(value: float) -> String:
+	return "%.2f €" % (round(value * 100.0) / 100.0)
+
+
+func round_money_value(value: float) -> float:
+	return round(value * 100.0) / 100.0
+
+
+func get_room_type_request_text(reservation: Dictionary) -> String:
+	var text = str(reservation.get("room_request", {}).get("text", "-"))
+	return "-" if text == "nezáleží" or text == "ziadne" or text == "žiadne" else text
+
+
+func get_reservation_rating_text(reservation: Dictionary) -> String:
+	var review = reservation.get("review", {})
+	if review is Dictionary and bool(review.get("left", false)):
+		return format_rating_value(float(review.get("rating", 0.0)))
+	var departure = int(reservation.get("stay", {}).get("departure", 0))
+	if departure <= Datum.get_timestamp() or str(reservation.get("status", "")) == "checked_out":
+		return "-"
+	return ""
+
+
+func shorten_text(text: String, max_chars: int) -> String:
+	if text.length() <= max_chars:
+		return text
+	if max_chars <= 3:
+		return text.substr(0, max_chars)
+	return text.substr(0, max_chars - 3) + "..."
+
+
+func populate_reservations_view():
+	if reservations_ui != null and reservations_ui.has_method("populate_view"):
+		reservations_ui.populate_view()
+
+func apply_cell_color(label: Label, color: Color, thick_left = false, room_header = false):
+	var style = StyleBoxFlat.new()
+	style.bg_color = color
+	style.border_color = Color.BLACK if thick_left else Color(0.45, 0.45, 0.45)
+	style.set_border_width_all(1)
+	if thick_left:
+		style.border_width_left = 4
+	if room_header:
+		style.border_width_right = 4
+	label.add_theme_stylebox_override("normal", style)
+
+
+func apply_button_style(button: Button, color: Color, corner_radius = 0, thick_left = false):
+	var normal = StyleBoxFlat.new()
+	normal.bg_color = color
+	normal.border_color = Color.BLACK if thick_left else Color(0.45, 0.45, 0.45)
+	normal.set_border_width_all(1)
+	if thick_left:
+		normal.border_width_left = 4
+	if corner_radius > 0:
+		normal.set_corner_radius_all(corner_radius)
+	var hover = normal.duplicate()
+	hover.bg_color = color.lightened(0.08)
+	var pressed = normal.duplicate()
+	pressed.bg_color = color.darkened(0.08)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", normal)
+
+
+func apply_nav_button_style(button: Button, active: bool):
+	var base = Color(0.10, 0.13, 0.16)
+	var border = Color(0.30, 0.36, 0.42)
+	var accent = Color(0.07, 0.62, 1.0)
+
+	var normal = StyleBoxFlat.new()
+	normal.bg_color = base.lightened(0.04 if active else 0.0)
+	normal.border_color = accent if active else border
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(8)
+	normal.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	normal.shadow_size = 6
+	normal.content_margin_left = 14
+	normal.content_margin_right = 14
+	normal.content_margin_top = 10
+	normal.content_margin_bottom = 10
+	if active:
+		normal.border_width_bottom = 5
+
+	var hover = normal.duplicate()
+	hover.bg_color = base.lightened(0.10)
+	var pressed = normal.duplicate()
+	pressed.bg_color = base.darkened(0.05)
+
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", normal)
+	var text_color = Color(0.35, 0.75, 1.0) if active else Color(0.88, 0.92, 0.96)
+	button.add_theme_color_override("font_color", text_color)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_focus_color", text_color)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+
+
+func request_refresh_all_views():
+	if refresh_deferred:
+		return
+	refresh_deferred = true
+	call_deferred("_refresh_all_views_deferred")
+
+
+func _refresh_all_views_deferred():
+	refresh_deferred = false
+	refresh_all_views()
+
+
+func populate_employees_view():
+	if employees_ui != null and employees_ui.has_method("populate_view"):
+		employees_ui.populate_view()
+
+func format_hours(value: float) -> String:
+	var rounded = round(value * 10.0) / 10.0
+	if is_equal_approx(rounded, round(rounded)):
+		return str(int(round(rounded)))
+	return "%.1f" % rounded
+
+
+func format_signed_hours(value: float) -> String:
+	if is_equal_approx(value, 0.0):
+		return "0"
+	var prefix = "+" if value > 0.0 else ""
+	return prefix + format_hours(value)
+
+func get_guest_name(reservation: Dictionary) -> String:
+	return str(reservation["guest"]["first_name"]) + " " + str(reservation["guest"]["last_name"])
+
+
+func clear_container(container: Node):
+	for child in container.get_children():
+		child.free()
+
+
+func add_grid_label(parent: Node, text: String, min_size: Vector2, bg_color, thick_left = false, room_header = false, tooltip = "", bold = false, font_size = 12) -> Label:
+	var label = Label.new()
+	label.text = text
+	label.custom_minimum_size = min_size
+	label.clip_text = true
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	if str(tooltip) != "":
+		label.tooltip_text = str(tooltip)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", int(font_size))
+	label.add_theme_color_override("font_color", Color.BLACK)
+	if bold:
+		var bold_font = SystemFont.new()
+		bold_font.font_weight = 700
+		label.add_theme_font_override("font", bold_font)
+	if room_header:
+		label.add_theme_font_size_override("font_size", 14)
+	if bg_color != null:
+		apply_cell_color(label, bg_color, thick_left, room_header)
+	parent.add_child(label)
+	return label
+
+func show_screen(screen_name: String):
+	update_global_balance_label()
+	calendar_screen.visible = screen_name == "calendar"
+	reservations_screen.visible = screen_name == "reservations"
+	employees_screen.visible = screen_name == "employees"
+	finance_screen.visible = screen_name == "finance"
+	settings_screen.visible = screen_name == "settings"
+	update_bottom_nav_active(screen_name)
+	print("ui debug: prepnutá obrazovka: ", screen_name)
+
+
+func update_bottom_nav_active(screen_name: String):
+	apply_nav_button_style(calendar_button, screen_name == "calendar")
+	apply_nav_button_style(reservations_button, screen_name == "reservations")
+	apply_nav_button_style(employees_button, screen_name == "employees")
+	apply_nav_button_style(finance_button, screen_name == "finance")
+	apply_nav_button_style(settings_button, screen_name == "settings")

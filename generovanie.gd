@@ -1,0 +1,884 @@
+extends Node
+
+const SECONDS_PER_DAY = 86400
+
+var zoznam_mien = []
+var zoznam_priezvisk = []
+var pocet_osob_distribution = []
+var nights_distribution = []
+var prichody_distribution = []
+var holidays = []
+var special_requirements_distribution = []
+var room_type_distribution = {}
+var meal_settings = {}
+var generation_settings = {}
+
+var generated_reservations = []
+var next_reservation_id = 1
+var last_reservation = {}
+var daily_reservation_range_multiplier = 1.0
+var daily_reservation_final_percent = 1.0
+
+var meno
+var priezvisko
+var pocet_osob
+var pocet_noci
+var datum_prichodu
+var datum_odchodu
+var arrival_offset
+var arrival_date
+var departure_date
+var suma_ranajok = 0.0
+var suma_vecere = 0.0
+var cena_ubytovania = 0.0
+var spolu = 0.0
+var special_requirements = []
+var room_request = {}
+var services = {}
+
+var weekend_bonus = 0.5
+var holiday_bonus = 0.7
+var easter_days_by_year = {}
+var unlocked_floor_count = 1
+
+
+func _ready():
+	randomize()
+	load_generation_data()
+	var today = Datum.get_date_dict()
+	print("generovanie dátum: ", Datum.get_date_string())
+
+
+func load_generation_data():
+	zoznam_mien = load_json("res://data/zoznam_mien.json")
+	zoznam_priezvisk = load_json("res://data/zoznam_priezvisiek.json")
+	pocet_osob_distribution = load_json("res://data/pocet_osob.json")
+	nights_distribution = load_json("res://data/pocet_noci.json")
+	prichody_distribution = load_json("res://data/prichody_distribution.json")
+	holidays = load_json("res://data/holidays.json")
+	special_requirements_distribution = load_json("res://data/specialne_poziadavky.json")
+	room_type_distribution = load_json("res://data/typ_izby_distribution.json")
+	meal_settings = load_json("res://data/stravovanie.json")
+	generation_settings = load_json("res://data/generovanie_settings.json")
+
+	weekend_bonus = float(generation_settings.get("weekend_bonus", weekend_bonus))
+	holiday_bonus = float(generation_settings.get("holiday_bonus", holiday_bonus))
+	var daily_settings = generation_settings.get("daily_reservations", {})
+	daily_reservation_final_percent = float(daily_settings.get("final_percent", daily_reservation_final_percent))
+
+	validate_distribution(pocet_osob_distribution, "pocet_osob")
+	validate_distribution(nights_distribution, "pocet_noci")
+	validate_distribution(prichody_distribution, "prichody")
+	validate_special_requirements(special_requirements_distribution)
+	validate_room_type_distribution(room_type_distribution)
+	validate_meal_settings(meal_settings)
+	preload_easter_days(3)
+
+
+func load_json(path):
+	var file = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_error("Nepodarilo sa otvorit JSON: " + path)
+		return []
+	var text = file.get_as_text()
+	var parsed = JSON.parse_string(text)
+	if parsed == null:
+		push_error("Nepodarilo sa precitat JSON: " + path)
+		return []
+	return parsed
+
+
+func gen_res(store = true, debug_output = true) -> Dictionary:
+	meno = gen_meno()
+	priezvisko = gen_priezvisko()
+	pocet_osob = gen_pocet_osob()
+	pocet_noci = gen_pocet_noci()
+	datum_prichodu = gen_datum_prichodu()
+	datum_odchodu = gen_datum_odchodu(datum_prichodu, pocet_noci)
+	special_requirements = gen_special_requirements()
+	room_request = gen_room_request(pocet_osob, pocet_noci)
+	cena_ubytovania = 0.0
+	services = gen_services(pocet_osob, pocet_noci)
+	suma_ranajok = round_money(float(services["breakfast"]["total_price"]))
+	suma_vecere = round_money(float(services["dinner"]["total_price"]))
+	spolu = round_money(cena_ubytovania + suma_ranajok + suma_vecere)
+
+	var reservation = {
+		"id": next_reservation_id,
+		"created_on": Datum.get_timestamp(),
+		"status": "new",
+		"guest": {
+			"first_name": meno,
+			"last_name": priezvisko
+		},
+		"stay": {
+			"guest_count": pocet_osob,
+			"nights": pocet_noci,
+			"arrival": datum_prichodu,
+			"departure": datum_odchodu,
+			"arrival_offset": arrival_offset
+		},
+		"room_request": room_request,
+		"requirements": special_requirements,
+		"services": services,
+		"prices": {
+			"breakfast": suma_ranajok,
+			"dinner": suma_vecere,
+			"accommodation_per_night": 0.0,
+			"accommodation": cena_ubytovania,
+			"extras": 0.0,
+			"total": spolu,
+			"currency": "EUR"
+		},
+		"assigned_rooms": []
+	}
+
+	next_reservation_id += 1
+	last_reservation = reservation
+	if store:
+		generated_reservations.append(reservation)
+	if debug_output:
+		print(format_reservation_debug(reservation))
+	return reservation
+
+
+func gen_reservations(amount: int, store = true, debug_output = true) -> Array:
+	var reservations = []
+	for i in range(max(amount, 0)):
+		reservations.append(gen_res(store, debug_output))
+	return reservations
+
+
+func gen_daily_reservation_count() -> int:
+	var daily_settings = generation_settings.get("daily_reservations", {})
+	var min_amount = int(round(float(daily_settings.get("min", 8)) * daily_reservation_range_multiplier))
+	var max_amount = int(round(float(daily_settings.get("max", min_amount)) * daily_reservation_range_multiplier))
+	if max_amount < min_amount:
+		max_amount = min_amount
+	var picked_amount = randi_range(min_amount, max_amount)
+	var final_amount = int(round(float(picked_amount) * clamp(daily_reservation_final_percent, 0.0, 1.0)))
+	print("generovanie debug: denný rozsah rezervácií ", min_amount, "-", max_amount, ", vybrané: ", picked_amount, ", percento: ", daily_reservation_final_percent, ", výsledok: ", final_amount)
+	return max(final_amount, 0)
+
+
+func gen_daily_reservations(store = true, debug_output = true) -> Array:
+	return gen_reservations(gen_daily_reservation_count(), store, debug_output)
+
+
+func clear_generated_reservations():
+	generated_reservations.clear()
+
+
+func set_pocet_osob_distribution(distribution: Array):
+	if validate_distribution(distribution, "pocet_osob"):
+		pocet_osob_distribution = distribution.duplicate(true)
+
+
+func set_nights_distribution(distribution: Array):
+	if validate_distribution(distribution, "pocet_noci"):
+		nights_distribution = distribution.duplicate(true)
+
+
+func set_arrival_distribution(distribution: Array):
+	if validate_distribution(distribution, "prichody"):
+		prichody_distribution = distribution.duplicate(true)
+
+
+func set_daily_reservation_range(min_amount: int, max_amount: int):
+	if max_amount < min_amount:
+		max_amount = min_amount
+	generation_settings["daily_reservations"] = {
+		"min": max(min_amount, 0),
+		"max": max(max_amount, 0),
+		"final_percent": daily_reservation_final_percent
+	}
+
+
+func set_daily_reservation_modifiers(range_multiplier: float, final_percent: float):
+	daily_reservation_range_multiplier = max(range_multiplier, 0.0)
+	daily_reservation_final_percent = clamp(final_percent, 0.0, 1.0)
+
+
+func set_special_requirements_distribution(distribution: Array):
+	if validate_special_requirements(distribution):
+		special_requirements_distribution = distribution.duplicate(true)
+
+
+func set_unlocked_floor_count(value: int):
+	unlocked_floor_count = clamp(value, 1, 13)
+
+
+func set_room_type_distribution(distribution: Dictionary):
+	if validate_room_type_distribution(distribution):
+		room_type_distribution = distribution.duplicate(true)
+
+
+func set_meal_settings(settings: Dictionary):
+	if validate_meal_settings(settings):
+		meal_settings = settings.duplicate(true)
+
+
+func apply_generation_upgrade(upgrade: Dictionary):
+	if upgrade.has("pocet_osob_distribution"):
+		set_pocet_osob_distribution(upgrade["pocet_osob_distribution"])
+	if upgrade.has("nights_distribution"):
+		set_nights_distribution(upgrade["nights_distribution"])
+	if upgrade.has("arrival_distribution"):
+		set_arrival_distribution(upgrade["arrival_distribution"])
+	if upgrade.has("special_requirements_distribution"):
+		set_special_requirements_distribution(upgrade["special_requirements_distribution"])
+	if upgrade.has("room_type_distribution"):
+		set_room_type_distribution(upgrade["room_type_distribution"])
+	if upgrade.has("meal_settings"):
+		set_meal_settings(upgrade["meal_settings"])
+	if upgrade.has("daily_reservations"):
+		var daily = upgrade["daily_reservations"]
+		set_daily_reservation_range(int(daily.get("min", 8)), int(daily.get("max", 15)))
+		if daily.has("final_percent"):
+			daily_reservation_final_percent = clamp(float(daily["final_percent"]), 0.0, 1.0)
+	if upgrade.has("weekend_bonus"):
+		weekend_bonus = clamp(float(upgrade["weekend_bonus"]), 0.0, 1.0)
+	if upgrade.has("holiday_bonus"):
+		holiday_bonus = clamp(float(upgrade["holiday_bonus"]), 0.0, 1.0)
+
+
+func validate_distribution(distribution, distribution_name = "distribution") -> bool:
+	if not (distribution is Array) or distribution.is_empty():
+		push_error(distribution_name + " je prazdna alebo nie je Array")
+		return false
+	var total = 0.0
+	for entry in distribution:
+		if not (entry is Dictionary) or not entry.has("chance"):
+			push_error(distribution_name + " obsahuje neplatny zaznam")
+			return false
+		total += float(entry["chance"])
+	if abs(total - 1.0) > 0.001:
+		push_error(distribution_name + " sum is not 1.0 but " + str(total))
+		return false
+	return true
+
+
+func validate_special_requirements(distribution) -> bool:
+	if not (distribution is Array):
+		push_error("Špeciálne požiadavky nie sú Array")
+		return false
+	for rule in distribution:
+		if not (rule is Dictionary) or not rule.has("id") or not rule.has("chance"):
+			push_error("Špeciálne požiadavky obsahujú neplatné pravidlo")
+			return false
+		if rule.get("type", "boolean") == "choice" and rule.has("options"):
+			if not validate_distribution(rule.get("options", []), "špeciálna požiadavka " + str(rule.get("id", ""))):
+				return false
+	return true
+
+
+func validate_room_type_distribution(distribution) -> bool:
+	if not (distribution is Dictionary):
+		push_error("typ_izby_distribution nie je Dictionary")
+		return false
+	if not validate_distribution(distribution.get("category_distribution", []), "standard izby"):
+		return false
+	if not (distribution.get("available_room_offers", []) is Array):
+		push_error("typ_izby_distribution nema available_room_offers")
+		return false
+	for rule in distribution.get("layouts_by_guest_count", []):
+		if not validate_distribution(rule.get("options", []), "typ izby " + str(rule.get("guest_count", ""))):
+			return false
+	return true
+
+
+func validate_meal_settings(settings) -> bool:
+	if not (settings is Dictionary):
+		push_error("stravovanie nie je Dictionary")
+		return false
+	for meal_id in ["breakfast", "dinner"]:
+		var meal = settings.get(meal_id, {})
+		if not (meal is Dictionary) or not meal.has("chance") or not meal.has("price_per_person_per_night"):
+			push_error("stravovanie nema platne nastavenie pre " + meal_id)
+			return false
+	return true
+
+
+func weighted_random_entry(distribution):
+	if not (distribution is Array) or distribution.is_empty():
+		push_error("Weighted random distribution je prazdna")
+		return null
+	var total = 0.0
+	for entry in distribution:
+		total += max(float(entry.get("chance", 0.0)), 0.0)
+	if total <= 0.0:
+		push_error("Weighted random distribution nema ziadnu kladnu sancu")
+		return null
+	var roll = randf() * total
+	var cumulative = 0.0
+	for entry in distribution:
+		cumulative += max(float(entry.get("chance", 0.0)), 0.0)
+		if roll <= cumulative:
+			return entry
+	return distribution.back()
+
+
+func random_int_from_entry(entry, exact_key: String, min_key: String, max_key: String, fallback: int) -> int:
+	if entry == null:
+		return fallback
+	if entry.has(exact_key):
+		return int(entry[exact_key])
+	var min_value = int(entry.get(min_key, fallback))
+	var max_value = int(entry.get(max_key, min_value))
+	if max_value < min_value:
+		max_value = min_value
+	return randi_range(min_value, max_value)
+
+
+func gen_meno():
+	if zoznam_mien.is_empty():
+		return "Host"
+	return zoznam_mien.pick_random()
+
+
+func gen_priezvisko():
+	if zoznam_priezvisk.is_empty():
+		return "Neznamy"
+	return zoznam_priezvisk.pick_random()
+
+
+func gen_pocet_osob():
+	var entry = weighted_random_entry(pocet_osob_distribution)
+	return random_int_from_entry(entry, "count", "min", "max", 2)
+
+
+func gen_pocet_noci():
+	var entry = weighted_random_entry(nights_distribution)
+	return random_int_from_entry(entry, "nights", "min", "max", 1)
+
+
+func gen_special_requirements() -> Array:
+	var requirements = []
+	for rule in special_requirements_distribution:
+		if should_add_requirement(rule):
+			var requirement = build_requirement(rule)
+			if not requirement.is_empty():
+				requirements.append(requirement)
+	return requirements
+
+
+func should_add_requirement(rule: Dictionary) -> bool:
+	if rule.has("min_guest_count") and pocet_osob < int(rule["min_guest_count"]):
+		return false
+	if rule.has("max_guest_count") and pocet_osob > int(rule["max_guest_count"]):
+		return false
+	if rule.has("min_unlocked_floors") and unlocked_floor_count < int(rule["min_unlocked_floors"]):
+		return false
+	return randf() < float(rule.get("chance", 0.0))
+
+
+func build_requirement(rule: Dictionary) -> Dictionary:
+	var requirement_id = str(rule.get("id", "requirement"))
+	var label = str(rule.get("label", requirement_id))
+	var requirement_type = str(rule.get("type", "boolean"))
+	if requirement_type == "choice":
+		var options = get_requirement_options(rule)
+		var option = weighted_random_entry(options)
+		if option == null:
+			return {}
+		var option_label = str(option.get("label", option.get("value", "")))
+		var text = option_label if requirement_id == "floor" else label + ": " + option_label
+		return {
+			"id": requirement_id,
+			"label": label,
+			"value": option.get("value", option_label),
+			"text": text
+		}
+	return {
+		"id": requirement_id,
+		"label": label,
+		"value": true,
+		"text": label
+	}
+
+
+func gen_room_request(guest_count: int, nights: int) -> Dictionary:
+	var option = get_room_layout_option(guest_count)
+	var rooms = []
+	if option != null:
+		rooms = expand_room_entries(option.get("rooms", []))
+	else:
+		rooms = gen_large_group_rooms(guest_count)
+	var wants_specific_request = randf() < float(room_type_distribution.get("specific_request_chance", 0.25))
+	var request_kind = "none"
+	var partial_match = false
+	if wants_specific_request:
+		request_kind = select_room_request_kind()
+		if is_large_group_guest_count(guest_count):
+			rooms = [build_large_group_requested_room(request_kind, guest_count)]
+			partial_match = true
+		else:
+			rooms = build_room_request_by_kind(request_kind, rooms, guest_count)
+		if request_kind == "room" and (rooms.is_empty() or int(rooms[0].get("number", 0)) <= 0):
+			request_kind = "type"
+	return {
+		"rooms": rooms,
+		"nightly_price": 0.0,
+		"total_price": 0.0,
+		"currency": "EUR",
+		"specific_request": wants_specific_request,
+		"request_kind": request_kind,
+		"partial_match": partial_match,
+		"text": format_room_request(rooms, request_kind) if wants_specific_request else "nezáleží"
+	}
+
+
+func is_large_group_guest_count(guest_count: int) -> bool:
+	return guest_count >= int(room_type_distribution.get("large_group", {}).get("min_guest_count", 5))
+
+
+func build_large_group_requested_room(request_kind: String, guest_count: int) -> Dictionary:
+	if request_kind == "room":
+		var room_offer = select_specific_room_offer_for_guest_count(guest_count)
+		if not room_offer.is_empty():
+			return build_requested_room_from_offer(room_offer)
+	var room_type = select_large_group_request_room_type()
+	var offer = select_available_room_offer(room_type)
+	var requested = {
+		"type": room_type,
+		"category": str(offer.get("category", room_type_distribution.get("default_category", "standard"))),
+		"level": int(offer.get("level", room_type_distribution.get("default_level", 1))),
+		"currency": "EUR"
+	}
+	if request_kind == "type" or request_kind == "room":
+		requested.erase("category")
+		requested.erase("level")
+	elif request_kind == "standard":
+		requested.erase("level")
+	return requested
+
+
+func select_large_group_request_room_type() -> String:
+	var used_types = {}
+	var options = []
+	for offer in room_type_distribution.get("available_room_offers", []):
+		if not bool(offer.get("unlocked", true)):
+			continue
+		var room_type = str(offer.get("type", "double"))
+		if room_type == "single" or used_types.has(room_type):
+			continue
+		used_types[room_type] = true
+		options.append({"type": room_type, "chance": 1.0})
+	if options.is_empty():
+		return str(room_type_distribution.get("large_group", {}).get("room_type", "double"))
+	var selected = weighted_random_entry(options)
+	return str(selected.get("type", "double")) if selected != null else "double"
+
+
+func get_requirement_options(rule: Dictionary) -> Array:
+	if rule.has("options_by_unlocked_floors"):
+		var table = rule.get("options_by_unlocked_floors", {})
+		var key = str(clamp(unlocked_floor_count, 1, 13))
+		if table.has(key):
+			return table[key]
+		var best_floor = 0
+		for floor_key in table.keys():
+			var floor_count = int(floor_key)
+			if floor_count <= unlocked_floor_count and floor_count > best_floor:
+				best_floor = floor_count
+		if best_floor > 0:
+			return table[str(best_floor)]
+		return []
+	return rule.get("options", [])
+
+
+func select_room_request_kind() -> String:
+	var selected = weighted_random_entry(room_type_distribution.get("request_kind_distribution", []))
+	if selected == null:
+		return "type"
+	return str(selected.get("kind", "type"))
+
+
+func build_room_request_by_kind(request_kind: String, rooms: Array, guest_count: int) -> Array:
+	if request_kind == "room":
+		var room_offer = select_specific_room_offer_for_guest_count(guest_count)
+		if not room_offer.is_empty():
+			return [build_requested_room_from_offer(room_offer)]
+		request_kind = "type"
+	var result = []
+	for room in rooms:
+		var room_type = str(room.get("type", "double"))
+		var offer = select_available_room_offer(room_type)
+		var requested = {
+			"type": room_type,
+			"category": str(offer.get("category", room_type_distribution.get("default_category", "standard"))),
+			"level": int(offer.get("level", room_type_distribution.get("default_level", 1))),
+			"currency": "EUR"
+		}
+		if request_kind == "type":
+			requested.erase("category")
+			requested.erase("level")
+		elif request_kind == "standard":
+			requested.erase("level")
+		if offer.has("number") and request_kind == "room":
+			requested["number"] = int(offer["number"])
+		result.append(requested)
+	return result
+
+
+func select_specific_room_offer_for_guest_count(guest_count: int) -> Dictionary:
+	var options = []
+	var large_group = is_large_group_guest_count(guest_count)
+	for offer in room_type_distribution.get("available_room_offers", []):
+		if not bool(offer.get("unlocked", true)):
+			continue
+		var room_type = str(offer.get("type", "double"))
+		var capacity = int(offer.get("capacity", get_room_type_capacity(room_type)))
+		if large_group:
+			if room_type != "single":
+				options.append({"offer": offer, "chance": 1.0})
+		elif capacity >= guest_count:
+			options.append({"offer": offer, "chance": 1.0})
+	if options.is_empty():
+		return {}
+	var selected = weighted_random_entry(options)
+	if selected == null:
+		return {}
+	return selected["offer"]
+
+
+func get_room_type_capacity(room_type: String) -> int:
+	match room_type:
+		"single":
+			return 1
+		"triple":
+			return 3
+		"suite":
+			return 3
+		"apartment":
+			return 4
+		_:
+			return 2
+
+
+func get_room_layout_option(guest_count: int):
+	for rule in room_type_distribution.get("layouts_by_guest_count", []):
+		if int(rule.get("guest_count", 0)) == guest_count:
+			var valid_options = []
+			for option in rule.get("options", []):
+				if room_layout_is_available(option):
+					valid_options.append(option)
+			if valid_options.is_empty():
+				return null
+			return weighted_random_entry(valid_options)
+	return null
+
+
+func room_layout_is_available(option: Dictionary) -> bool:
+	for entry in option.get("rooms", []):
+		if not has_available_room_offer(str(entry.get("type", "double"))):
+			return false
+	return true
+
+
+func expand_room_entries(room_entries: Array) -> Array:
+	var rooms = []
+	for entry in room_entries:
+		var count = int(entry.get("count", 1))
+		for i in range(count):
+			rooms.append(build_requested_room(str(entry.get("type", "double"))))
+	return rooms
+
+
+func gen_large_group_rooms(guest_count: int) -> Array:
+	var large_group = room_type_distribution.get("large_group", {})
+	var room_type = str(large_group.get("room_type", "double"))
+	var capacity = int(large_group.get("capacity", 2))
+	var room_count = int(ceil(float(guest_count) / float(capacity)))
+	var rooms = []
+	for i in range(room_count):
+		rooms.append(build_requested_room(room_type))
+	return rooms
+
+
+func build_requested_room(room_type: String) -> Dictionary:
+	var offer = select_available_room_offer(room_type)
+	return build_requested_room_from_offer(offer)
+
+
+func build_requested_room_from_offer(offer: Dictionary) -> Dictionary:
+	return {
+		"type": str(offer.get("type", "double")),
+		"category": str(offer.get("category", room_type_distribution.get("default_category", "standard"))),
+		"level": int(offer.get("level", room_type_distribution.get("default_level", 1))),
+		"number": int(offer.get("number", 0)),
+		"base_price_per_night": round_money(float(offer.get("base_price_per_night", 0.0))),
+		"currency": "EUR"
+	}
+
+
+func select_available_room_offer(room_type: String) -> Dictionary:
+	var offers = get_available_room_offers(room_type)
+	if offers.is_empty():
+		push_error("Hotel nema odomknuty typ izby: " + room_type)
+		return {
+			"type": room_type,
+			"category": room_type_distribution.get("default_category", "standard"),
+			"level": room_type_distribution.get("default_level", 1),
+			"base_price_per_night": 0.0
+		}
+	var category_options = []
+	for category_rule in room_type_distribution.get("category_distribution", []):
+		var category = str(category_rule.get("category", "standard"))
+		var matching_offers = []
+		for offer in offers:
+			if str(offer.get("category", "standard")) == category:
+				matching_offers.append(offer)
+		if not matching_offers.is_empty():
+			category_options.append({
+				"offers": matching_offers,
+				"chance": float(category_rule.get("chance", 0.0))
+			})
+	if category_options.is_empty():
+		return offers[0]
+	var selected = weighted_random_entry(category_options)
+	if selected == null:
+		return offers[0]
+	var offer_options = []
+	for offer in selected["offers"]:
+		offer_options.append({"offer": offer, "chance": 1.0})
+	var selected_offer = weighted_random_entry(offer_options)
+	return selected_offer["offer"] if selected_offer != null else selected["offers"][0]
+
+
+func get_available_room_offers(room_type: String) -> Array:
+	var offers = []
+	for offer in room_type_distribution.get("available_room_offers", []):
+		if str(offer.get("type", "")) == room_type and bool(offer.get("unlocked", true)):
+			offers.append(offer)
+	return offers
+
+
+func has_available_room_offer(room_type: String) -> bool:
+	return not get_available_room_offers(room_type).is_empty()
+
+
+func calculate_room_nightly_price(rooms: Array) -> float:
+	var total = 0.0
+	for room in rooms:
+		total += float(room.get("base_price_per_night", 0.0))
+	return round_money(total)
+
+
+func gen_services(guest_count: int, nights: int) -> Dictionary:
+	var breakfast = gen_meal_service("breakfast", guest_count, nights)
+	var dinner = gen_meal_service("dinner", guest_count, nights, {"breakfast": breakfast})
+	return {
+		"breakfast": breakfast,
+		"dinner": dinner,
+		"extras": {}
+	}
+
+
+func gen_meal_service(meal_id: String, guest_count: int, nights: int, selected_services = {}) -> Dictionary:
+	var setting = meal_settings.get(meal_id, {})
+	var selected = bool(setting.get("enabled", true)) and service_requirement_is_met(setting, selected_services) and randf() < float(setting.get("chance", 0.0))
+	var unit_price = float(setting.get("price_per_person_per_night", 0.0))
+	var total_price = 0.0
+	if selected:
+		total_price = round_money(unit_price * guest_count * nights)
+	return {
+		"selected": selected,
+		"price_per_person_per_night": round_money(unit_price),
+		"total_price": total_price,
+		"currency": "EUR"
+	}
+
+
+func service_requirement_is_met(setting: Dictionary, selected_services: Dictionary) -> bool:
+	if not setting.has("requires"):
+		return true
+	var required_id = str(setting.get("requires", ""))
+	var required_service = selected_services.get(required_id, {})
+	return required_service is Dictionary and bool(required_service.get("selected", false))
+
+
+func gen_datum_prichodu():
+	arrival_offset = gen_arrival_offset()
+	if arrival_offset == null:
+		push_error("Offset is null")
+		return null
+	arrival_date = Datum.get_timestamp() + arrival_offset * SECONDS_PER_DAY
+	return arrival_date
+
+
+func gen_datum_odchodu(arrival_timestamp = null, nights = null):
+	if arrival_timestamp == null:
+		arrival_timestamp = datum_prichodu
+	if nights == null:
+		nights = pocet_noci
+	if arrival_timestamp == null or nights == null:
+		push_error("Nie je možné vypočítať dátum odchodu")
+		return null
+	departure_date = arrival_timestamp + int(nights) * SECONDS_PER_DAY
+	return departure_date
+
+
+func gen_arrival_offset():
+	var entry = weighted_random_entry(prichody_distribution)
+	if entry == null:
+		return 1
+	var min_days = int(entry.get("range_min", 1))
+	var max_days = int(entry.get("range_max", min_days))
+	if max_days < min_days:
+		max_days = min_days
+	var today_timestamp = Datum.get_timestamp()
+	var offset_options = []
+	for offset in range(min_days, max_days + 1):
+		var date = today_timestamp + offset * SECONDS_PER_DAY
+		var weight = 1.0
+		if is_holiday(date):
+			weight += holiday_bonus
+		elif is_weekend(date):
+			weight += weekend_bonus
+		offset_options.append({
+			"offset": offset,
+			"chance": weight
+		})
+	var selected = weighted_random_entry(offset_options)
+	if selected == null:
+		return min_days
+	return int(selected["offset"])
+
+
+func is_weekend(date):
+	var weekday = Time.get_datetime_dict_from_unix_time(date)["weekday"]
+	return weekday == 5 or weekday == 6
+
+
+func is_holiday(date):
+	var d = Time.get_datetime_dict_from_unix_time(date)
+	var md = "%02d-%02d" % [d.month, d.day]
+	return md in holidays or is_easter_peak_day(date)
+
+
+func is_easter_peak_day(date_unix):
+	var d = Time.get_datetime_dict_from_unix_time(date_unix)
+	var year = int(d["year"])
+	ensure_easter_days_for_year(year)
+	if not easter_days_by_year.has(year):
+		return false
+	var easter_days = easter_days_by_year[year]
+	return date_unix in [
+		easter_days.get("thursday", null),
+		easter_days.get("friday", null),
+		easter_days.get("saturday", null)
+	]
+
+
+func preload_easter_days(years_ahead: int):
+	var current_year = int(Datum.get_date_dict()["year"])
+	for offset in range(0, years_ahead + 1):
+		ensure_easter_days_for_year(current_year + offset)
+
+
+func ensure_easter_days_for_year(year: int):
+	if easter_days_by_year.has(year):
+		return
+	var current_year = int(Datum.get_date_dict()["year"])
+	if year == current_year and not Datum.easter_days.is_empty():
+		easter_days_by_year[year] = Datum.easter_days.duplicate(true)
+	elif Datum.has_method("generate_easter_dates"):
+		easter_days_by_year[year] = Datum.generate_easter_dates(year)
+
+
+func format_date(timestamp):
+	if timestamp == null:
+		return "NULL DATE"
+	var d = Time.get_datetime_dict_from_unix_time(timestamp)
+	return "%02d.%02d.%04d" % [d.day, d.month, d.year]
+
+
+func format_requirements(requirements: Array) -> String:
+	if requirements.is_empty():
+		return "-"
+	var text = ""
+	for i in range(requirements.size()):
+		if i > 0:
+			text += ", "
+		text += str(requirements[i].get("text", requirements[i].get("label", "požiadavka")))
+	return text
+
+
+func format_room_request(rooms: Array, request_kind = "type") -> String:
+	var counts = {}
+	for room in rooms:
+		var room_key = get_room_request_label(room, request_kind)
+		counts[room_key] = int(counts.get(room_key, 0)) + 1
+	var parts = []
+	for room_key in counts.keys():
+		var count = int(counts[room_key])
+		parts.append(room_key if count == 1 else str(count) + "x " + room_key)
+	return ", ".join(parts)
+
+
+func get_room_request_label(room: Dictionary, request_kind: String) -> String:
+	if request_kind == "room" and int(room.get("number", 0)) > 0:
+		return "izba " + str(int(room["number"]))
+	var label = get_room_type_label(str(room.get("type", "double")))
+	if request_kind == "standard" or request_kind == "level":
+		label += " " + get_room_category_short_label(str(room.get("category", "standard")))
+	if request_kind == "level":
+		label += " " + str(int(room.get("level", 1)))
+	return label
+
+
+func get_room_type_label(room_type: String) -> String:
+	return str(room_type_distribution.get("room_type_labels", {}).get(room_type, room_type))
+
+
+func get_room_category_short_label(category: String) -> String:
+	match category:
+		"standard":
+			return "st"
+		"superior":
+			return "sup"
+		"deluxe":
+			return "dl"
+		_:
+			return category
+
+
+func format_services(service_data: Dictionary) -> String:
+	var has_breakfast = bool(service_data.get("breakfast", {}).get("selected", false))
+	var has_dinner = bool(service_data.get("dinner", {}).get("selected", false))
+	if has_breakfast and has_dinner:
+		return "polpenzia"
+	if has_breakfast:
+		return "raňajky"
+	if has_dinner:
+		return "večere"
+	return "žiadne"
+
+
+func format_price(value: float) -> String:
+	return "%.2f €" % round_money(value)
+
+
+func round_money(value: float) -> float:
+	return round(value * 100.0) / 100.0
+
+
+func format_reservation_debug(reservation: Dictionary) -> String:
+	var guest = reservation["guest"]
+	var stay = reservation["stay"]
+	var prices = reservation["prices"]
+	return "rezervácia #%d: %s %s, počet osôb: %d, počet nocí: %d, termín: %s - %s, izby: %s, strava: %s, ubytovanie: %s, spolu: %s, požiadavky: %s" % [
+		int(reservation["id"]),
+		str(guest["first_name"]),
+		str(guest["last_name"]),
+		int(stay["guest_count"]),
+		int(stay["nights"]),
+		format_date(stay["arrival"]),
+		format_date(stay["departure"]),
+		str(reservation["room_request"].get("text", "")),
+		format_services(reservation["services"]),
+		format_price(float(prices["accommodation"])),
+		format_price(float(prices["total"])),
+		format_requirements(reservation["requirements"])
+	]

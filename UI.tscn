@@ -1,0 +1,170 @@
+[gd_scene format=3 uid="uid://cavluebj6x73r"]
+
+[ext_resource type="Script" uid="uid://i1tvhtbdya0y" path="res://ui_main.gd" id="1_b3bc3"]
+[ext_resource type="PackedScene" path="res://financie.tscn" id="2_financie"]
+
+[node name="UI main" type="Node" unique_id=1331840293]
+script = ExtResource("1_b3bc3")
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="MainLayout" type="VBoxContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Screens" type="Control" parent="Root/MainLayout"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="CalendarScreen" type="VBoxContainer" parent="Root/MainLayout/Screens"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="Root/MainLayout/Screens/CalendarScreen"]
+layout_mode = 2
+text = "Kalendár"
+
+[node name="CalendarScroll" type="ScrollContainer" parent="Root/MainLayout/Screens/CalendarScreen"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 2
+vertical_scroll_mode = 2
+
+[node name="CalendarGrid" type="GridContainer" parent="Root/MainLayout/Screens/CalendarScreen/CalendarScroll"]
+layout_mode = 2
+columns = 1
+
+[node name="ReservationsScreen" type="VBoxContainer" parent="Root/MainLayout/Screens"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="Root/MainLayout/Screens/ReservationsScreen"]
+layout_mode = 2
+text = "Zoznam rezervácií"
+
+[node name="ReservationsScroll" type="ScrollContainer" parent="Root/MainLayout/Screens/ReservationsScreen"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 2
+vertical_scroll_mode = 2
+
+[node name="ReservationsGrid" type="GridContainer" parent="Root/MainLayout/Screens/ReservationsScreen/ReservationsScroll"]
+layout_mode = 2
+columns = 1
+
+[node name="EmployeesScreen" type="VBoxContainer" parent="Root/MainLayout/Screens"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="Root/MainLayout/Screens/EmployeesScreen"]
+layout_mode = 2
+text = "Zamestnanci"
+
+[node name="Info" type="Label" parent="Root/MainLayout/Screens/EmployeesScreen"]
+layout_mode = 2
+text = "Pripravené pre tabuľku zmien, hodín a miezd."
+
+[node name="EmployeesGrid" type="GridContainer" parent="Root/MainLayout/Screens/EmployeesScreen"]
+layout_mode = 2
+columns = 5
+
+[node name="FinanceScreen" type="VBoxContainer" parent="Root/MainLayout/Screens"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="Root/MainLayout/Screens/FinanceScreen"]
+visible = false
+layout_mode = 2
+text = "Financie"
+
+[node name="Info" type="Label" parent="Root/MainLayout/Screens/FinanceScreen"]
+visible = false
+layout_mode = 2
+text = "Pripravené pre finančnú tabuľku počítanú po ďalšom dni."
+
+[node name="FinanceGrid" type="GridContainer" parent="Root/MainLayout/Screens/FinanceScreen"]
+visible = false
+layout_mode = 2
+columns = 4
+
+[node name="FinanceContent" parent="Root/MainLayout/Screens/FinanceScreen" instance=ExtResource("2_financie")]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="SettingsScreen" type="VBoxContainer" parent="Root/MainLayout/Screens"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="Label" parent="Root/MainLayout/Screens/SettingsScreen"]
+layout_mode = 2
+text = "Nastavenia"
+
+[node name="Info" type="Label" parent="Root/MainLayout/Screens/SettingsScreen"]
+layout_mode = 2
+text = "Pripravené pre nastavenia."
+
+[node name="NextDayRow" type="HBoxContainer" parent="Root/MainLayout"]
+layout_mode = 2
+alignment = 2
+
+[node name="NextDayButton" type="Button" parent="Root/MainLayout/NextDayRow"]
+layout_mode = 2
+text = "ďalší deň"
+
+
+[node name="BottomNav" type="HBoxContainer" parent="Root/MainLayout"]
+layout_mode = 2
+
+[node name="CalendarButton" type="Button" parent="Root/MainLayout/BottomNav"]
+layout_mode = 2
+text = "Kalendár"
+
+[node name="ReservationsButton" type="Button" parent="Root/MainLayout/BottomNav"]
+layout_mode = 2
+text = "Rezervácie"
+
+[node name="EmployeesButton" type="Button" parent="Root/MainLayout/BottomNav"]
+layout_mode = 2
+text = "Zamestnanci"
+
+[node name="FinanceButton" type="Button" parent="Root/MainLayout/BottomNav"]
+layout_mode = 2
+text = "Financie"
+
+[node name="SettingsButton" type="Button" parent="Root/MainLayout/BottomNav"]
+layout_mode = 2
+text = "⚙"

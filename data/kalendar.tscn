@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://0qt463rtsqs8" path="res://data/kalendar.gd" id="1_kalendar"]
+
+[node name="Kalendar" type="Node"]
+script = ExtResource("1_kalendar")
