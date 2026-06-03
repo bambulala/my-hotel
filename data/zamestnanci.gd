@@ -3,16 +3,6 @@ extends Node
 const SECONDS_PER_DAY = 86400
 const HOLIDAYS_PATH = "res://data/holidays.json"
 
-const SECTIONS = [
-	"Housekeeping",
-	"Recepcia",
-	"Kuchyňa",
-	"Reštaurácia a bar",
-	"Wellness",
-	"Prevádzka a údržba",
-	"Iné"
-]
-
 const DEFAULT_EMPLOYEES = {
 	"Housekeeping": [
 		{"id": "helena_housekeeping", "position": "gazdiná", "name": "Helena", "wage": 3.00, "satisfaction": 3},
@@ -57,41 +47,10 @@ const DEFAULT_EMPLOYEES = {
 const DEFAULT_SHIFT_HOURS = 8.0
 const HALF_DAY_SHIFT_HOURS = 6.0
 const NIGHT_SHIFT_HOURS = 12.0
-const HALF_DAY_SECTIONS = ["Recepcia", "Reštaurácia a bar"]
 const HALF_DAY_SLOTS = ["am", "pm"]
 const NIGHT_SHIFT_SLOT = "night"
 const HALF_DAY_TOTAL_SLOTS = ["am", "pm", "day", "night"]
 const BRIGADIER_POSITION = "brigádnik"
-const VARIABLE_SHIFT_OPTIONS_BY_POSITION = {
-	"kuchár": [8.0, 12.0],
-	"pomocná sila": [8.0, 12.0],
-	"riaditeľ": [8.0, 12.0]
-}
-const DEFAULT_SHIFT_HOURS_BY_POSITION = {
-	"vrchný čašník": {
-		"am": 4.0,
-		"pm": 4.0
-	},
-	"barman": {
-		"day": 12.0
-	},
-	"recepčný wellnessu": {
-		"day": 12.0
-	},
-	"upratovačka wellnessu": {
-		"day": 12.0
-	},
-	"plavčík": {
-		"day": 12.0
-	},
-	"prevádzkár": {
-		"day": 12.0
-	},
-	"údržbár": {
-		"day": 12.0
-	}
-}
-const BRIGADIER_SECTIONS = ["Housekeeping", "Recepcia", "Kuchyňa", "Reštaurácia a bar", "Wellness"]
 const BRIGADIER_MIN_SHIFT_HOURS = 4.0
 const BRIGADIER_MAX_SHIFT_HOURS = 12.0
 const BRIGADIER_MONTHLY_HOUR_LIMIT = 100.0
@@ -118,37 +77,52 @@ const EXPECTED_SALARY_BY_CATEGORY = {
 	5: 250.0,
 	6: 310.0
 }
-const EMPLOYEE_SALARY_CATEGORY_BY_POSITION = {
-	"chyžná": 1,
-	"upratovačka wellnessu": 1,
-	"pomocná sila": 1,
-	"brigádnik": 1,
-	"brigádnik kuchyne": 1,
-	"brigádnik pomocnej sily": 1,
-	"plavčík": 2,
-	"recepčný wellnessu": 2,
-	"čašník": 2,
-	"nočný recepčný": 2,
-	"gazdiná": 3,
-	"denný recepčný": 3,
-	"vrchný čašník": 3,
-	"údržbár": 3,
-	"barman": 3,
-	"masér": 3,
-	"vedúci wellnessu": 4,
-	"vedúci recepcie": 4,
-	"prevádzkár": 4,
-	"kuchár": 4,
-	"ekonómka": 4,
-	"šéfkuchár": 5,
-	"riaditeľ": 6
+const POSITION_DEFINITIONS = {
+	"gazdiná": {"salary_category": 3},
+	"chyžná": {"salary_category": 1},
+	"brigádnik": {
+		"salary_category": 1,
+		"brigadier": true,
+		"min_shift_hours": BRIGADIER_MIN_SHIFT_HOURS,
+		"max_shift_hours": BRIGADIER_MAX_SHIFT_HOURS,
+		"monthly_hour_limit": BRIGADIER_MONTHLY_HOUR_LIMIT
+	},
+	"vedúci recepcie": {"salary_category": 4, "slot_hours": {"am": 4.0, "pm": 4.0}},
+	"denný recepčný": {"salary_category": 3},
+	"nočný recepčný": {"salary_category": 2, "slot_hours": {"day": 12.0}},
+	"šéfkuchár": {"salary_category": 5},
+	"kuchár": {"salary_category": 4, "shift_options": [8.0, 12.0]},
+	"pomocná sila": {"salary_category": 1, "shift_options": [8.0, 12.0]},
+	"brigádnik kuchyne": {
+		"salary_category": 1,
+		"brigadier": true,
+		"min_shift_hours": BRIGADIER_MIN_SHIFT_HOURS,
+		"max_shift_hours": BRIGADIER_MAX_SHIFT_HOURS,
+		"monthly_hour_limit": BRIGADIER_MONTHLY_HOUR_LIMIT
+	},
+	"brigádnik pomocnej sily": {
+		"salary_category": 1,
+		"brigadier": true,
+		"min_shift_hours": BRIGADIER_MIN_SHIFT_HOURS,
+		"max_shift_hours": BRIGADIER_MAX_SHIFT_HOURS,
+		"monthly_hour_limit": BRIGADIER_MONTHLY_HOUR_LIMIT
+	},
+	"vrchný čašník": {"salary_category": 3, "slot_hours": {"am": 4.0, "pm": 4.0}},
+	"čašník": {"salary_category": 2},
+	"barman": {"salary_category": 3, "slot_hours": {"day": 12.0}},
+	"vedúci wellnessu": {"salary_category": 4},
+	"recepčný wellnessu": {"salary_category": 2, "slot_hours": {"day": 12.0}},
+	"upratovačka wellnessu": {"salary_category": 1, "slot_hours": {"day": 12.0}},
+	"plavčík": {"salary_category": 2, "slot_hours": {"day": 12.0}},
+	"masér": {"salary_category": 3},
+	"riaditeľ": {"salary_category": 6, "shift_options": [8.0, 12.0]},
+	"prevádzkár": {"salary_category": 4, "slot_hours": {"day": 12.0}},
+	"údržbár": {"salary_category": 3, "slot_hours": {"day": 12.0}},
+	"ekonómka": {"salary_category": 4}
 }
 const VACATION_DAYS_PER_YEAR = 25
 const VACATION_DAY_HOURS = 8.0
 const OVERTIME_SETTLEMENT_STREAK = 3
-const HOUSEKEEPING_FIX_HOURS = 7.0
-const HOUSEKEEPING_DEPARTURE_HOURS = 1.0
-const HOUSEKEEPING_STAY_HOURS = 20.0 / 60.0
 
 var employees_by_section = {}
 var schedule = {}
@@ -162,8 +136,6 @@ var monthly_salary_expenses = {}
 var monthly_salary_details = {}
 var monthly_salary_estimate_snapshots = {}
 var monthly_salary_estimate_details = {}
-var dirty_housekeeping_rooms = {}
-var reservations = []
 var holidays = []
 var reception_auto_assign_enabled = false
 
@@ -194,7 +166,7 @@ func prepare_new_employee(employee: Dictionary, year = -1, override_wage = true)
 
 func add_employee(section: String, employee: Dictionary, year = -1) -> Dictionary:
 	if not employees_by_section.has(section):
-		return {"ok": false, "message": "Stredisko nenájdené."}
+		return {"ok": false, "message": "Oddelenie nenájdené."}
 	var prepared_employee = prepare_new_employee(employee.duplicate(true), year, true)
 	employees_by_section[section].append(prepared_employee)
 	return {"ok": true, "employee": prepared_employee}
@@ -210,12 +182,12 @@ func load_holidays():
 	holidays = parsed if parsed is Array else []
 
 
-func set_reservations(source_reservations: Array):
-	reservations = source_reservations
-
-
 func get_sections() -> Array:
-	return SECTIONS.duplicate()
+	return employees_by_section.keys()
+
+
+func get_departments_manager():
+	return get_node_or_null("/root/HotelManagement/Oddelenia")
 
 
 func get_employees(section: String) -> Array:
@@ -227,6 +199,19 @@ func get_employee(section: String, employee_id: String) -> Dictionary:
 		if str(employee.get("id", "")) == employee_id:
 			return employee
 	return {}
+
+
+func get_position_definition(position: String) -> Dictionary:
+	return POSITION_DEFINITIONS.get(position, {}).duplicate(true)
+
+
+func get_employee_position_definition(employee: Dictionary) -> Dictionary:
+	return get_position_definition(str(employee.get("position", "")))
+
+
+func get_position_salary_category(position: String) -> int:
+	var definition = get_position_definition(position)
+	return int(definition.get("salary_category", 1))
 
 
 func set_employee_wage(section: String, employee_id: String, wage: float) -> Dictionary:
@@ -269,12 +254,13 @@ func is_brigadier_employee(section: String, employee_id: String) -> bool:
 
 
 func is_brigadier(employee: Dictionary) -> bool:
-	return str(employee.get("position", "")).begins_with(BRIGADIER_POSITION)
+	var definition = get_employee_position_definition(employee)
+	return bool(definition.get("brigadier", str(employee.get("position", "")).begins_with(BRIGADIER_POSITION)))
 
 
 func get_all_employee_entries() -> Array:
 	var result = []
-	for section in SECTIONS:
+	for section in employees_by_section.keys():
 		for employee in get_employees(section):
 			result.append({"section": section, "employee": employee})
 	return result
@@ -416,8 +402,8 @@ func set_shift_hours(section: String, employee_id: String, timestamp: int, slot:
 
 func get_regular_shift_options(section: String, employee_id: String) -> Array:
 	var employee = get_employee(section, employee_id)
-	var position = str(employee.get("position", ""))
-	var options = VARIABLE_SHIFT_OPTIONS_BY_POSITION.get(position, [])
+	var definition = get_employee_position_definition(employee)
+	var options = definition.get("shift_options", [])
 	return options.duplicate() if options is Array else []
 
 
@@ -434,12 +420,17 @@ func set_brigadier_shift_hours(section: String, employee_id: String, timestamp: 
 		schedule.erase(key)
 		evaluate_employee_overwork_satisfaction(section, employee_id, timestamp)
 		return {"ok": true, "message": ""}
-	var normalized_hours = round(clamp(hours, BRIGADIER_MIN_SHIFT_HOURS, BRIGADIER_MAX_SHIFT_HOURS))
+	var employee = get_employee(section, employee_id)
+	var definition = get_employee_position_definition(employee)
+	var min_hours = float(definition.get("min_shift_hours", BRIGADIER_MIN_SHIFT_HOURS))
+	var max_hours = float(definition.get("max_shift_hours", BRIGADIER_MAX_SHIFT_HOURS))
+	var monthly_limit = float(definition.get("monthly_hour_limit", BRIGADIER_MONTHLY_HOUR_LIMIT))
+	var normalized_hours = round(clamp(hours, min_hours, max_hours))
 	var month_hours = get_employee_month_hours_excluding_key(section, employee_id, timestamp, key)
-	if month_hours + normalized_hours > BRIGADIER_MONTHLY_HOUR_LIMIT:
+	if month_hours + normalized_hours > monthly_limit:
 		return {
 			"ok": false,
-			"message": "Brigádnik nemôže mať viac ako " + format_hours(BRIGADIER_MONTHLY_HOUR_LIMIT) + " hodín za mesiac."
+			"message": "Brigádnik nemôže mať viac ako " + format_hours(monthly_limit) + " hodín za mesiac."
 		}
 	schedule[key] = normalized_hours
 	evaluate_employee_overwork_satisfaction(section, employee_id, timestamp)
@@ -452,7 +443,10 @@ func get_brigadier_available_hours_for_shift(section: String, employee_id: Strin
 	var normalized_slot = normalize_shift_slot(section, slot)
 	var key = get_schedule_key(section, employee_id, timestamp, normalized_slot)
 	var month_hours = get_employee_month_hours_excluding_key(section, employee_id, timestamp, key)
-	return max(BRIGADIER_MONTHLY_HOUR_LIMIT - month_hours, 0.0)
+	var employee = get_employee(section, employee_id)
+	var definition = get_employee_position_definition(employee)
+	var monthly_limit = float(definition.get("monthly_hour_limit", BRIGADIER_MONTHLY_HOUR_LIMIT))
+	return max(monthly_limit - month_hours, 0.0)
 
 
 func evaluate_employee_overwork_satisfaction(section: String, employee_id: String, reference_timestamp: int):
@@ -598,7 +592,10 @@ func normalize_shift_slot(section: String, slot: String) -> String:
 
 
 func is_half_day_section(section: String) -> bool:
-	return section in HALF_DAY_SECTIONS
+	var departments = get_departments_manager()
+	if departments != null and departments.has_method("is_half_day_section"):
+		return bool(departments.is_half_day_section(section))
+	return false
 
 
 func get_default_shift_hours(section: String, slot = "") -> float:
@@ -611,10 +608,10 @@ func get_default_shift_hours(section: String, slot = "") -> float:
 
 func get_employee_default_shift_hours(section: String, employee_id: String, slot = "") -> float:
 	var employee = get_employee(section, employee_id)
-	var position = str(employee.get("position", ""))
-	var position_settings = DEFAULT_SHIFT_HOURS_BY_POSITION.get(position, {})
-	if position_settings is Dictionary and position_settings.has(str(slot)):
-		return float(position_settings[str(slot)])
+	var definition = get_employee_position_definition(employee)
+	var slot_hours = definition.get("slot_hours", {})
+	if slot_hours is Dictionary and slot_hours.has(str(slot)):
+		return float(slot_hours[str(slot)])
 	return get_default_shift_hours(section, slot)
 
 
@@ -953,8 +950,7 @@ func resolve_salary_year(year = -1) -> int:
 
 
 func get_employee_salary_category(employee: Dictionary) -> int:
-	var position = str(employee.get("position", ""))
-	return int(EMPLOYEE_SALARY_CATEGORY_BY_POSITION.get(position, 1))
+	return get_position_salary_category(str(employee.get("position", "")))
 
 
 func get_salary_satisfaction_delta(actual_salary: float, expected_salary: float) -> float:
@@ -1073,239 +1069,11 @@ func get_employee_state_key(section: String, employee_id: String) -> String:
 	return section + "|" + employee_id
 
 
-func get_section_workload_status(section: String, timestamp: int) -> Dictionary:
-	if section != "Housekeeping":
-		return {"text": "", "remaining": 0.0, "covered": true, "needed": 0.0, "scheduled": 0.0}
-	var details = get_housekeeping_workload_details(timestamp)
-	var needed = float(details.get("total_needed", 0.0))
-	var minimum_needed = float(details.get("minimum_needed", needed))
-	var scheduled = get_section_scheduled_hours_for_day(section, timestamp)
-	var remaining = needed - scheduled
-	var minimum_remaining = minimum_needed - scheduled
-	var deferrable_count = int(details.get("deferrable_count", 0))
-	if remaining <= 0.0:
-		return {
-			"text": "ok",
-			"remaining": remaining,
-			"covered": true,
-			"warning": false,
-			"needed": needed,
-			"minimum_needed": minimum_needed,
-			"scheduled": scheduled,
-			"deferred_rooms": 0,
-			"tooltip": ""
-		}
-	if minimum_remaining <= 0.0 and deferrable_count > 0:
-		var deferred_rooms = calculate_deferred_housekeeping_room_count(details, scheduled)
-		return {
-			"text": "ok !",
-			"remaining": remaining,
-			"covered": true,
-			"warning": true,
-			"needed": needed,
-			"minimum_needed": minimum_needed,
-			"scheduled": scheduled,
-			"deferred_rooms": deferred_rooms,
-			"tooltip": "ostáva " + str(deferred_rooms) + " neuprataných izieb do ďalšieho dňa",
-			"color": Color(1.0, 0.58, 0.58)
-		}
-	return {
-		"text": format_hours(remaining),
-		"remaining": remaining,
-		"covered": false,
-		"warning": false,
-		"needed": needed,
-		"minimum_needed": minimum_needed,
-		"scheduled": scheduled,
-		"deferred_rooms": 0,
-		"tooltip": ""
-	}
-
-
-func get_uncovered_workload_messages_for_date(timestamp: int) -> Array:
-	var messages = []
-	for section in SECTIONS:
-		var status = get_section_workload_status(section, timestamp)
-		if bool(status.get("covered", true)):
-			continue
-		var remaining = float(status.get("remaining", 0.0))
-		messages.append(section + ": chýba " + format_hours(remaining))
-	return messages
-
-
-func get_meal_counts(timestamp: int) -> Dictionary:
-	var breakfast_count = 0
-	var dinner_count = 0
-	for reservation in reservations:
-		if not is_countable_meal_reservation(reservation):
-			continue
-		var guest_count = int(reservation.get("stay", {}).get("guest_count", 0))
-		var stay = reservation.get("stay", {})
-		var arrival = int(stay.get("arrival", 0))
-		var departure = int(stay.get("departure", 0))
-		var services = reservation.get("services", {})
-		if bool(services.get("breakfast", {}).get("selected", false)) and timestamp > arrival and timestamp <= departure:
-			breakfast_count += guest_count
-		if bool(services.get("dinner", {}).get("selected", false)) and timestamp >= arrival and timestamp < departure:
-			dinner_count += guest_count
-	return {"breakfast": breakfast_count, "dinner": dinner_count}
-
-
-func is_countable_meal_reservation(reservation: Dictionary) -> bool:
-	var status = str(reservation.get("status", ""))
-	if status in ["new", "partial", "rejected_today"]:
-		return false
-	return get_assigned_room_numbers(reservation).size() > 0
-
-
-func get_housekeeping_needed_hours(timestamp: int) -> float:
-	return float(get_housekeeping_workload_details(timestamp).get("total_needed", 0.0))
-
-
-func get_housekeeping_workload_details(timestamp: int) -> Dictionary:
-	var stayover_count = get_stayover_room_count(timestamp)
-	var departing_rooms = get_departing_room_numbers(timestamp)
-	var arriving_rooms = get_arriving_room_numbers(timestamp)
-	var carried_rooms = get_dirty_room_numbers()
-	var room_work = merge_room_numbers(departing_rooms, carried_rooms)
-	var deferrable_rooms = []
-	var nondeferrable_rooms = []
-	for room_number in room_work:
-		if arriving_rooms.has(room_number):
-			nondeferrable_rooms.append(room_number)
-		else:
-			deferrable_rooms.append(room_number)
-	var base_hours = HOUSEKEEPING_FIX_HOURS + stayover_count * HOUSEKEEPING_STAY_HOURS
-	var total_needed = base_hours + room_work.size() * HOUSEKEEPING_DEPARTURE_HOURS
-	var minimum_needed = base_hours + nondeferrable_rooms.size() * HOUSEKEEPING_DEPARTURE_HOURS
-	return {
-		"base_hours": base_hours,
-		"stayover_count": stayover_count,
-		"departing_rooms": departing_rooms,
-		"arriving_rooms": arriving_rooms,
-		"carried_rooms": carried_rooms,
-		"room_work": room_work,
-		"deferrable_rooms": deferrable_rooms,
-		"nondeferrable_rooms": nondeferrable_rooms,
-		"deferrable_count": deferrable_rooms.size(),
-		"nondeferrable_count": nondeferrable_rooms.size(),
-		"total_needed": total_needed,
-		"minimum_needed": minimum_needed
-	}
-
-
-func calculate_deferred_housekeeping_room_count(details: Dictionary, scheduled: float) -> int:
-	var deferrable_rooms = details.get("deferrable_rooms", [])
-	var deferrable_count = deferrable_rooms.size() if deferrable_rooms is Array else int(details.get("deferrable_count", 0))
-	var base_hours = float(details.get("base_hours", 0.0))
-	var nondeferrable_count = int(details.get("nondeferrable_count", 0))
-	var hours_after_mandatory = max(0.0, scheduled - base_hours - nondeferrable_count * HOUSEKEEPING_DEPARTURE_HOURS)
-	var cleaned_deferrable = int(floor(hours_after_mandatory / HOUSEKEEPING_DEPARTURE_HOURS)) if HOUSEKEEPING_DEPARTURE_HOURS > 0.0 else deferrable_count
-	return clamp(deferrable_count - cleaned_deferrable, 0, deferrable_count)
-
-
-func process_housekeeping_day(timestamp: int) -> Dictionary:
-	var details = get_housekeeping_workload_details(timestamp)
-	var scheduled = get_section_scheduled_hours_for_day("Housekeeping", timestamp)
-	var status = get_section_workload_status("Housekeeping", timestamp)
-	if not bool(status.get("covered", false)):
-		return {"deferred_rooms": 0, "deferred_hours": 0.0, "rooms": []}
-	var deferrable_rooms = details.get("deferrable_rooms", [])
-	var deferred_count = calculate_deferred_housekeeping_room_count(details, scheduled)
-	var deferred_rooms = []
-	for i in range(deferrable_rooms.size()):
-		var room_number = int(deferrable_rooms[i])
-		if i >= deferrable_rooms.size() - deferred_count:
-			deferred_rooms.append(room_number)
-	var next_dirty = {}
-	for room_number in deferred_rooms:
-		next_dirty[str(room_number)] = {
-			"room": room_number,
-			"hours": HOUSEKEEPING_DEPARTURE_HOURS,
-			"since": timestamp
-		}
-	dirty_housekeeping_rooms = next_dirty
-	var deferred_hours = deferred_count * HOUSEKEEPING_DEPARTURE_HOURS
-	if deferred_count > 0:
-		print("zamestnanci debug: neupratane izby prenesene: ", deferred_count, ", hodiny: ", deferred_hours)
-	return {"deferred_rooms": deferred_count, "deferred_hours": deferred_hours, "rooms": deferred_rooms}
-
-
-func get_departing_room_count(timestamp: int) -> int:
-	return get_departing_room_numbers(timestamp).size()
-
-
-func get_departing_room_numbers(timestamp: int) -> Array:
-	var result = []
-	for reservation in reservations:
-		if is_rejected_reservation(reservation):
-			continue
-		if int(reservation.get("stay", {}).get("departure", 0)) == timestamp:
-			result = merge_room_numbers(result, get_assigned_room_numbers(reservation))
-	return result
-
-
-func get_arriving_room_numbers(timestamp: int) -> Array:
-	var result = []
-	for reservation in reservations:
-		if is_rejected_reservation(reservation):
-			continue
-		if int(reservation.get("stay", {}).get("arrival", 0)) == timestamp:
-			result = merge_room_numbers(result, get_assigned_room_numbers(reservation))
-	return result
-
-
-func get_stayover_room_count(timestamp: int) -> int:
-	var total = 0
-	for reservation in reservations:
-		if is_rejected_reservation(reservation):
-			continue
-		var stay = reservation.get("stay", {})
-		var arrival = int(stay.get("arrival", 0))
-		var departure = int(stay.get("departure", 0))
-		if arrival < timestamp and departure > timestamp:
-			total += get_assigned_room_numbers(reservation).size()
-	return total
-
-
 func get_section_scheduled_hours_for_day(section: String, timestamp: int) -> float:
 	var total = 0.0
 	for employee in get_employees(section):
 		total += get_shift_hours(section, str(employee.get("id", "")), timestamp)
 	return total
-
-
-func get_assigned_room_numbers(reservation: Dictionary) -> Array:
-	var result = []
-	for room in reservation.get("assigned_rooms", []):
-		result.append(int(room))
-	return result
-
-
-func get_dirty_room_numbers() -> Array:
-	var result = []
-	for key in dirty_housekeeping_rooms.keys():
-		result.append(int(dirty_housekeeping_rooms[key].get("room", int(key))))
-	result.sort()
-	return result
-
-
-func merge_room_numbers(a: Array, b: Array) -> Array:
-	var result = []
-	for room in a:
-		var room_number = int(room)
-		if not result.has(room_number):
-			result.append(room_number)
-	for room in b:
-		var room_number = int(room)
-		if not result.has(room_number):
-			result.append(room_number)
-	result.sort()
-	return result
-
-
-func is_rejected_reservation(reservation: Dictionary) -> bool:
-	return str(reservation.get("status", "")) == "rejected_today"
 
 
 func build_day_entry(timestamp: int) -> Dictionary:

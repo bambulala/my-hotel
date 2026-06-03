@@ -1,0 +1,34 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://data/oddelenia.gd" id="1_oddelenia"]
+[ext_resource type="Script" path="res://data/oddelenia/housekeeping.gd" id="2_housekeeping"]
+[ext_resource type="Script" path="res://data/oddelenia/recepcia.gd" id="3_recepcia"]
+[ext_resource type="Script" path="res://data/oddelenia/kuchyna.gd" id="4_kuchyna"]
+[ext_resource type="Script" path="res://data/oddelenia/restauracia_bar.gd" id="5_restauracia_bar"]
+[ext_resource type="Script" path="res://data/oddelenia/wellness.gd" id="6_wellness"]
+[ext_resource type="Script" path="res://data/oddelenia/prevadzka_udrzba.gd" id="7_prevadzka_udrzba"]
+[ext_resource type="Script" path="res://data/oddelenia/ine.gd" id="8_ine"]
+
+[node name="Oddelenia" type="Node"]
+script = ExtResource("1_oddelenia")
+
+[node name="housekeeping" type="Node" parent="."]
+script = ExtResource("2_housekeeping")
+
+[node name="recepcia" type="Node" parent="."]
+script = ExtResource("3_recepcia")
+
+[node name="kuchyna" type="Node" parent="."]
+script = ExtResource("4_kuchyna")
+
+[node name="restauracia_bar" type="Node" parent="."]
+script = ExtResource("5_restauracia_bar")
+
+[node name="wellness" type="Node" parent="."]
+script = ExtResource("6_wellness")
+
+[node name="prevadzka_udrzba" type="Node" parent="."]
+script = ExtResource("7_prevadzka_udrzba")
+
+[node name="ine" type="Node" parent="."]
+script = ExtResource("8_ine")

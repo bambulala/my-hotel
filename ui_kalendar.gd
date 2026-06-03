@@ -80,9 +80,28 @@ func create_reservation_hover_buttons():
 
 
 func create_room_detail_button(rect: Rect2, room_number: int) -> Button:
-	var button = create_transparent_button(rect)
+	var button = Button.new()
+	button.position = rect.position
+	button.size = rect.size
+	button.text = ""
+	button.flat = false
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_to_group("calendar_hover_button")
+	button.add_theme_stylebox_override("normal", make_room_header_button_style(Color(1, 1, 1, 0)))
+	button.add_theme_stylebox_override("hover", make_room_header_button_style(Color(1, 1, 1, 0.72)))
+	button.add_theme_stylebox_override("pressed", make_room_header_button_style(Color(0.82, 0.82, 0.82, 0.55)))
+	button.add_theme_stylebox_override("focus", make_room_header_button_style(Color(1, 1, 1, 0)))
 	button.pressed.connect(Callable(self, "show_room_detail_popup").bind(room_number, button))
 	return button
+
+
+func make_room_header_button_style(color: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = color
+	style.border_color = Color(1, 1, 1, 0)
+	style.set_border_width_all(0)
+	return style
 
 
 func create_reservation_action_button(rect: Rect2, reservation_id: int, room_number: int) -> Button:
@@ -627,7 +646,7 @@ func get_room_header_background(room: Dictionary) -> Color:
 		return Color(0.72, 0.72, 0.72)
 	if is_dirty_housekeeping_room(int(room.get("number", 0))):
 		return Color(1.0, 0.94, 0.58)
-	return Color.WHITE
+	return Color(0.90, 0.90, 0.90)
 
 
 func draw_lock_icon(canvas: Control, rect: Rect2):
@@ -640,10 +659,10 @@ func draw_lock_icon(canvas: Control, rect: Rect2):
 
 
 func is_dirty_housekeeping_room(room_number: int) -> bool:
-	if ui == null or not ("employees_manager" in ui) or ui.employees_manager == null:
+	if ui == null:
 		return false
-	if ui.employees_manager.has_method("get_dirty_room_numbers"):
-		return ui.employees_manager.get_dirty_room_numbers().has(room_number)
+	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_dirty_room_numbers"):
+		return ui.departments_manager.get_dirty_room_numbers().has(room_number)
 	return false
 
 

@@ -7,6 +7,7 @@ var pending_brigadier_shift = {}
 var variable_shift_popup: PopupPanel
 var pending_variable_shift = {}
 var employee_detail_popup: PopupPanel
+var department_buy_button: Button
 
 const SECONDS_PER_DAY = 86400
 const EMPLOYEE_DETAIL_POPUP_SIZE = Vector2i(388, 238)
@@ -36,17 +37,6 @@ const SECTION_ICONS = {
 	"Prevádzka a údržba": "res://assets/ui/employee_sections/maintenance.png",
 	"Iné": "res://assets/ui/employee_sections/other.png"
 }
-
-const SECTION_SUBTITLES = {
-	"Housekeeping": "Otvorené",
-	"Recepcia": "Otvorené",
-	"Kuchyňa": "Otvorené",
-	"Reštaurácia a bar": "Otvorené",
-	"Wellness": "Otvorené",
-	"Prevádzka a údržba": "Otvorené",
-	"Iné": "Otvorené"
-}
-
 
 func setup(owner):
 	ui = owner
@@ -84,6 +74,8 @@ func setup_layout():
 		ui.employees_screen.remove_child(legacy_top_sections)
 		section_scroll.add_child(legacy_top_sections)
 		ui.employees_sections_row = legacy_top_sections
+
+	setup_department_buy_button()
 
 	var legacy_scroll = ui.employees_screen.get_node_or_null("EmployeesScheduleScroll")
 	if legacy_scroll != null:
@@ -138,15 +130,20 @@ func setup_layout():
 	ui.employees_schedule_scroll = ui.employees_days_scroll
 	ui.employees_schedule_grid = ui.employees_days_grid
 	ui.employees_screen.move_child(section_scroll, ui.employees_screen.get_child_count() - 1)
+	if department_buy_button != null:
+		ui.employees_screen.move_child(department_buy_button, max(section_scroll.get_index() - 1, 0))
 	connect_scroll_sync()
 	populate_section_buttons()
+	refresh_department_buy_button()
 
 
 func populate_section_buttons():
 	if ui.employees_sections_row == null:
 		return
 	ui.clear_container(ui.employees_sections_row)
-	var sections = ui.employees_manager.get_sections() if ui.employees_manager != null and ui.employees_manager.has_method("get_sections") else ["Housekeeping"]
+	var sections = ["Housekeeping"]
+	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_sections"):
+		sections = ui.departments_manager.get_sections()
 	for section in sections:
 		var section_name = str(section)
 		var button = Button.new()
@@ -192,6 +189,7 @@ func create_section_button_content(section: String) -> Control:
 	title.add_theme_font_size_override("font_size", 12)
 	title.add_theme_color_override("font_color", Color.WHITE if is_section_unlocked(section) else Color(0.72, 0.72, 0.72))
 	content.add_child(title)
+
 	return content
 
 
@@ -251,6 +249,51 @@ func make_section_button_style(bg: Color, border: Color, border_width: int) -> S
 	return style
 
 
+func make_section_buy_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	return style
+
+
+func setup_department_buy_button():
+	department_buy_button = ui.employees_screen.get_node_or_null("DepartmentBuyButton")
+	if department_buy_button == null:
+		department_buy_button = Button.new()
+		department_buy_button.name = "DepartmentBuyButton"
+		ui.employees_screen.add_child(department_buy_button)
+	department_buy_button.custom_minimum_size = Vector2(210, 34)
+	department_buy_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	department_buy_button.size_flags_vertical = Control.SIZE_SHRINK_END
+	department_buy_button.add_theme_font_size_override("font_size", 13)
+	department_buy_button.add_theme_color_override("font_color", Color.WHITE)
+	department_buy_button.add_theme_stylebox_override("normal", make_section_buy_style(Color(0.10, 0.34, 0.18), SECTION_BUTTON_BORDER))
+	department_buy_button.add_theme_stylebox_override("hover", make_section_buy_style(Color(0.14, 0.45, 0.24), SECTION_BUTTON_ACTIVE_BORDER))
+	department_buy_button.add_theme_stylebox_override("pressed", make_section_buy_style(Color(0.07, 0.26, 0.14), SECTION_BUTTON_ACTIVE_BORDER))
+	department_buy_button.add_theme_stylebox_override("disabled", make_section_buy_style(Color(0.12, 0.12, 0.12), SECTION_BUTTON_LOCKED_BORDER))
+	var buy_callable = Callable(self, "_on_department_buy_pressed")
+	if not department_buy_button.pressed.is_connected(buy_callable):
+		department_buy_button.pressed.connect(buy_callable)
+	refresh_department_buy_button()
+
+
+func refresh_department_buy_button():
+	if department_buy_button == null:
+		return
+	department_buy_button.text = "KÚPIŤ VYLEPŠENIA"
+	department_buy_button.tooltip_text = "Vylepšenia oddelenia: " + active_section
+	department_buy_button.disabled = not is_section_unlocked(active_section)
+
+
+func _on_department_buy_pressed():
+	print("ui oddelenia debug: nákup vylepšení pripravený pre oddelenie: ", active_section)
+
 func get_fixed_width() -> float:
 	var total = 0.0
 	for width in EMPLOYEE_FIXED_WIDTHS:
@@ -291,10 +334,10 @@ func populate_view():
 	if ui.employees_manager == null:
 		ui.employees_fixed_grid.columns = 1
 		ui.employees_days_grid.columns = 1
-		ui.add_grid_label(ui.employees_fixed_grid, "Zamestnanci manager nenájdený.", Vector2(get_fixed_width(), EMPLOYEE_ROW_HEIGHT), Color.WHITE)
+		ui.add_grid_label(ui.employees_fixed_grid, "Manažér zamestnancov nenájdený.", Vector2(get_fixed_width(), EMPLOYEE_ROW_HEIGHT), Color.WHITE)
 		return
-	if ui.employees_manager.has_method("set_reservations"):
-		ui.employees_manager.set_reservations(ui.reservations)
+	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("set_reservations"):
+		ui.departments_manager.set_reservations(ui.reservations)
 	var days = ui.employees_manager.get_schedule_days()
 	ui.employees_fixed_grid.columns = EMPLOYEE_FIXED_COLUMNS
 	ui.employees_days_grid.columns = max(days.size(), 1)
@@ -328,11 +371,11 @@ func populate_section_table(days: Array):
 		add_table_header(days, str(table.get("title", "")), mode, show_dates)
 		if bool(table.get("meal_row", false)):
 			add_meal_count_row(days, mode)
-		for i in range(int(table.get("workload_rows", 1))):
-			add_workload_row(days, "", mode)
+		for row_config in get_workload_row_configs(table):
+			add_workload_row(days, str(row_config.get("label", "")), mode, str(row_config.get("kind", "default")))
 		for employee in get_employees_for_table(table):
 			add_employee_row(employee, days, mode)
-	print("ui debug: zamestnanci ", active_section, " tabuľka naplnená, dni: ", days.size())
+	print("ui oddelenia debug: ", active_section, " tabuľka naplnená, dni: ", days.size())
 
 
 func populate_kitchen_table(days: Array):
@@ -342,7 +385,7 @@ func populate_kitchen_table(days: Array):
 	add_workload_row(days, "", "day")
 	for employee in get_section_employees(active_section):
 		add_employee_row(employee, days, "day")
-	print("ui debug: zamestnanci kuchyňa tabuľka naplnená, dni: ", days.size())
+	print("ui oddelenia debug: kuchyňa tabuľka naplnená, dni: ", days.size())
 
 
 func add_table_header(days: Array, position_title = "", mode = "day", show_dates = true):
@@ -360,7 +403,11 @@ func add_table_header(days: Array, position_title = "", mode = "day", show_dates
 func add_meal_count_row(days: Array, mode = "day"):
 	add_fixed_merged_label_row("raňajky / večere", Color(0.96, 0.96, 0.96))
 	for day in days:
-		var counts = ui.employees_manager.get_meal_counts(int(day["timestamp"])) if ui.employees_manager.has_method("get_meal_counts") else {"breakfast": 0, "dinner": 0}
+		var counts = {"breakfast": 0, "dinner": 0}
+		if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_section_meal_counts"):
+			counts = ui.departments_manager.get_section_meal_counts(active_section, int(day["timestamp"]))
+		elif "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_meal_counts"):
+			counts = ui.departments_manager.get_meal_counts(int(day["timestamp"]))
 		var breakfast = int(counts.get("breakfast", 0))
 		var dinner = int(counts.get("dinner", 0))
 		if mode == "half":
@@ -434,28 +481,68 @@ func add_invisible_grid_cell(parent: Node, min_size: Vector2):
 	parent.add_child(cell)
 
 
-func add_workload_row(days: Array, label_text: String, mode = "day"):
+func get_workload_row_configs(table: Dictionary) -> Array:
+	var rows = table.get("workload_rows", 1)
+	if rows is Array:
+		return rows
+	var result = []
+	for i in range(int(rows)):
+		result.append({
+			"label": str(table.get("workload_label", "")) if i == 0 else "",
+			"kind": str(table.get("workload_kind", "default"))
+		})
+	return result
+
+
+func add_workload_row(days: Array, label_text: String, mode = "day", row_kind = "default"):
 	for i in range(EMPLOYEE_FIXED_COLUMNS):
 		var text = label_text if i == 0 else ""
 		ui.add_grid_label(ui.employees_fixed_grid, text, Vector2(EMPLOYEE_FIXED_WIDTHS[i], EMPLOYEE_ROW_HEIGHT), Color(0.96, 0.96, 0.96), i == EMPLOYEE_FIXED_COLUMNS - 1)
 	for day in days:
-		var status = ui.employees_manager.get_section_workload_status(active_section, int(day["timestamp"]))
+		var status = {"text": "", "remaining": 0.0, "covered": true, "needed": 0.0, "scheduled": 0.0}
+		if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_section_workload_status"):
+			status = ui.departments_manager.get_section_workload_status(active_section, int(day["timestamp"]))
 		var text = str(status.get("text", ""))
 		var color = status.get("color", get_day_color(day)) if text != "" else get_day_color(day)
 		var tooltip = str(status.get("tooltip", ""))
 		if mode == "half":
-			add_split_workload_day_cell(day, text, color, tooltip)
+			add_split_workload_day_cell(day, status, str(row_kind))
 		else:
-			ui.add_grid_label(ui.employees_days_grid, text, Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT), color, is_month_start(day), false, tooltip, false, 11)
+			var label = ui.add_grid_label(ui.employees_days_grid, text, Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT), color, is_month_start(day), false, tooltip, false, 11)
+			apply_workload_text_color(label, status, str(row_kind), text)
 
 
-func add_split_workload_day_cell(day: Dictionary, text: String, color: Color, tooltip = ""):
+func add_split_workload_day_cell(day: Dictionary, status: Dictionary, row_kind = "default"):
 	var cell = HBoxContainer.new()
 	cell.custom_minimum_size = Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT)
 	cell.add_theme_constant_override("separation", 0)
 	ui.employees_days_grid.add_child(cell)
-	ui.add_grid_label(cell, text, Vector2(HALF_DAY_WIDTH, EMPLOYEE_ROW_HEIGHT), color, is_month_start(day), false, tooltip, false, 11)
-	ui.add_grid_label(cell, text, Vector2(HALF_DAY_WIDTH, EMPLOYEE_ROW_HEIGHT), color, false, false, tooltip, false, 11)
+	var slots = status.get("slots", {})
+	var am = slots.get("am", {}) if slots is Dictionary else {}
+	var pm = slots.get("pm", {}) if slots is Dictionary else {}
+	var text_key = "hours_text" if str(row_kind) == "hours" else "flow_text" if str(row_kind) == "flow" else "text"
+	var am_text = str(am.get(text_key, am.get("text", str(status.get("text", "")))))
+	var pm_text = str(pm.get(text_key, pm.get("text", str(status.get("text", "")))))
+	var fallback_color = status.get("color", get_day_color(day)) if str(status.get("text", "")) != "" else get_day_color(day)
+	var am_color = get_day_color(day)
+	var pm_color = get_day_color(day)
+	if str(row_kind) != "flow":
+		am_color = am.get("color", fallback_color) if am_text != "" else get_day_color(day)
+		pm_color = pm.get("color", fallback_color) if pm_text != "" else get_day_color(day)
+	var am_label = ui.add_grid_label(cell, am_text, Vector2(HALF_DAY_WIDTH, EMPLOYEE_ROW_HEIGHT), am_color, is_month_start(day), false, "", false, 11)
+	var pm_label = ui.add_grid_label(cell, pm_text, Vector2(HALF_DAY_WIDTH, EMPLOYEE_ROW_HEIGHT), pm_color, false, false, "", false, 11)
+	apply_workload_text_color(am_label, am, str(row_kind), am_text)
+	apply_workload_text_color(pm_label, pm, str(row_kind), pm_text)
+
+
+func apply_workload_text_color(label: Label, status: Dictionary, row_kind: String, text: String):
+	if row_kind == "flow":
+		return
+	if text.to_lower() != "ok":
+		return
+	if bool(status.get("warning", false)):
+		return
+	label.add_theme_color_override("font_color", status.get("text_color", Color(0.0, 0.42, 0.08)))
 
 
 func add_employee_row(employee: Dictionary, days: Array, mode = "day"):
@@ -479,9 +566,28 @@ func add_employee_name_button(employee: Dictionary):
 	button.add_theme_color_override("font_hover_color", Color.BLACK)
 	button.add_theme_color_override("font_pressed_color", Color.BLACK)
 	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ui.apply_button_style(button, get_employee_fixed_color(employee), 0)
+	apply_employee_name_button_style(button, employee)
 	button.pressed.connect(Callable(self, "_on_employee_name_pressed").bind(employee_id, button))
 	ui.employees_fixed_grid.add_child(button)
+
+
+func apply_employee_name_button_style(button: Button, employee: Dictionary):
+	var base = Color(0.78, 0.78, 0.78) if is_employee_resigned(str(employee.get("id", ""))) else Color(0.90, 0.90, 0.90)
+	var normal = make_employee_name_button_style(base)
+	var hover = make_employee_name_button_style(Color.WHITE)
+	var pressed = make_employee_name_button_style(base.darkened(0.08))
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", normal)
+
+
+func make_employee_name_button_style(color: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = color
+	style.border_color = Color(0.45, 0.45, 0.45)
+	style.set_border_width_all(1)
+	return style
 
 
 func add_employee_satisfaction_cell(employee: Dictionary):
@@ -1098,10 +1204,20 @@ func get_position_tables(section: String) -> Array:
 		]
 	if section == "Recepcia":
 		return [
-			{"title": "Vedúci recepcie", "positions": ["vedúci recepcie"], "mode": "day", "show_dates": true, "meal_row": false, "workload_rows": 1},
-			{"title": "Denní recepční", "positions": ["denný recepčný", "denná recepčná"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 1},
-			{"title": "Noční recepční", "positions": ["nočný recepčný", "nočná recepčná"], "mode": "night", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Brigádnici", "positions": ["brigádnik"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0}
+			{
+				"title": "Vedúci recepcie",
+				"positions": ["vedúci recepcie"],
+				"mode": "half",
+				"show_dates": true,
+				"meal_row": false,
+				"workload_rows": [
+					{"label": "odchody / príchody", "kind": "flow"},
+					{"label": "hodiny práce", "kind": "hours"}
+				]
+			},
+			{"title": "Denní recepční", "positions": ["denný recepčný", "denná recepčná"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0},
+			{"title": "Brigádnici", "positions": ["brigádnik"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0},
+			{"title": "Noční recepční", "positions": ["nočný recepčný", "nočná recepčná"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
 		]
 	if section == "Kuchyňa":
 		return [

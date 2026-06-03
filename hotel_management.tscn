@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://data/izby.gd" id="7_izby"]
 [ext_resource type="Script" path="res://data/vylepsenia.gd" id="8_vylepsenia"]
 [ext_resource type="Script" path="res://data/reklama.gd" id="9_reklama"]
+[ext_resource type="PackedScene" path="res://data/oddelenia.tscn" id="10_oddelenia"]
 
 [node name="HotelManagement" type="Node" unique_id=567974692]
 script = ExtResource("1_hjng0")
@@ -21,6 +22,8 @@ script = ExtResource("1_hjng0")
 script = ExtResource("7_izby")
 
 [node name="Zamestnanci" parent="." instance=ExtResource("5_zamestnanci")]
+
+[node name="Oddelenia" parent="." instance=ExtResource("10_oddelenia")]
 
 [node name="Hodnotenia" type="Node" parent="."]
 script = ExtResource("6_hodnotenia")

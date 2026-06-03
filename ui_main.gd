@@ -84,6 +84,7 @@ var employees_fixed_grid: GridContainer
 var employees_days_grid: GridContainer
 var employees_schedule_grid: GridContainer
 var employees_manager
+var departments_manager
 var performance_debug_enabled = false
 var button_signals
 var assignment_manager
@@ -157,7 +158,7 @@ func setup_helper_nodes():
 	button_signals = get_node_or_null("UiSignalyTlacidiel")
 	assignment_manager = get_node_or_null("PriradovanieRezervacii")
 	reservations_ui = get_node_or_null("UiRezervacie")
-	employees_ui = get_node_or_null("UiZamestnanci")
+	employees_ui = get_node_or_null("UiOddelenia")
 	calendar_ui = get_node_or_null("UiKalendar")
 
 	if button_signals == null:
@@ -167,7 +168,7 @@ func setup_helper_nodes():
 	if reservations_ui == null:
 		push_error("ui debug: UiRezervacie node chýba v UI scéne")
 	if employees_ui == null:
-		push_error("ui debug: UiZamestnanci node chýba v UI scéne")
+		push_error("ui debug: UiOddelenia node chýba v UI scéne")
 	if calendar_ui == null:
 		push_error("ui debug: UiKalendar node chýba v UI scéne")
 
@@ -815,6 +816,7 @@ func setup_data_sources():
 	ratings_manager = get_node_or_null("/root/HotelManagement/Hodnotenia")
 	rooms_manager = get_node_or_null("/root/HotelManagement/Izby")
 	employees_manager = get_node_or_null("/root/HotelManagement/Zamestnanci")
+	departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
 	if generator != null and generator.has_method("load_generation_data"):
 		generator.load_generation_data()
 	if rooms_manager != null and rooms_manager.has_signal("rooms_changed"):
@@ -833,7 +835,11 @@ func setup_data_sources():
 		print("ui debug: zamestnanci manager path: ", employees_manager.get_path())
 		populate_employee_section_buttons()
 	else:
-		push_warning("ui debug: Zamestnanci node nenájdený, obrazovka zamestnancov použije prázdne UI")
+		push_warning("ui debug: Zamestnanci node nenájdený, obrazovka oddelení použije prázdne UI")
+	if departments_manager != null:
+		print("ui debug: oddelenia manager path: ", departments_manager.get_path())
+	else:
+		push_warning("ui debug: Oddelenia node nenájdený, potreba práce oddelení bude prázdna")
 
 
 func load_reservations_from_source():

@@ -161,6 +161,13 @@ func gen_daily_reservation_count() -> int:
 	return max(final_amount, 0)
 
 
+func get_daily_reservation_max_count() -> int:
+	var daily_settings = generation_settings.get("daily_reservations", {})
+	var max_amount = int(round(float(daily_settings.get("max", 15)) * daily_reservation_range_multiplier))
+	var final_amount = int(round(float(max_amount) * clamp(daily_reservation_final_percent, 0.0, 1.0)))
+	return max(final_amount, 0)
+
+
 func gen_daily_reservations(store = true, debug_output = true) -> Array:
 	return gen_reservations(gen_daily_reservation_count(), store, debug_output)
 

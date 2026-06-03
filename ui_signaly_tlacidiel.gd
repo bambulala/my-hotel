@@ -30,7 +30,7 @@ func setup_bottom_nav_buttons():
 	ui.bottom_nav.custom_minimum_size = Vector2(0, 76)
 	style_nav_button(ui.calendar_button, "▦\nKALENDÁR")
 	style_nav_button(ui.reservations_button, "▰\nREZERVÁCIE")
-	style_nav_button(ui.employees_button, "●\nZAMESTNANCI")
+	style_nav_button(ui.employees_button, "●\nODDELENIA")
 	style_nav_button(ui.finance_button, "◔\nFINANCIE")
 	style_nav_button(ui.settings_button, "⚙", true)
 
