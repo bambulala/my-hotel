@@ -22,7 +22,6 @@ var finance
 var room_price_step = 2
 var pending_action = ""
 var pending_loan = {}
-var pending_room_number = 0
 
 var root_layout: VBoxContainer
 var finance_view: VBoxContainer
@@ -42,10 +41,6 @@ var detail_scroll: ScrollContainer
 var header_grid: GridContainer
 var label_grid: GridContainer
 var values_grid: GridContainer
-var room_upgrade_popup: PopupPanel
-var room_upgrade_content: VBoxContainer
-var room_unlock_popup: PopupPanel
-var room_unlock_content: VBoxContainer
 
 
 func setup(finance_manager):
@@ -97,7 +92,6 @@ func build_ui():
 	build_bottom_controls()
 	build_detail_view()
 	build_confirmation_dialog()
-	build_room_popups()
 
 
 func build_finance_table_shell():
@@ -244,8 +238,6 @@ func build_action_buttons(parent: Node):
 	actions.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	actions.add_theme_constant_override("separation", 10)
 	parent.add_child(actions)
-	add_action_button(actions, "Izby", func(): show_detail_view("Izby"))
-	add_action_button(actions, "Zamestnanci", func(): show_detail_view("Zamestnanci"))
 	add_action_button(actions, "Hotel", func(): show_detail_view("Hotel"))
 	add_action_button(actions, "Pôžička", func(): show_detail_view("Pôžička"))
 	add_action_button(actions, "Reklama", func(): show_detail_view("Reklama"))
@@ -378,22 +370,6 @@ func build_confirmation_dialog():
 	add_child(confirmation_dialog)
 
 
-func build_room_popups():
-	room_upgrade_popup = PopupPanel.new()
-	room_upgrade_popup.name = "RoomUpgradePopup"
-	add_child(room_upgrade_popup)
-	room_upgrade_content = VBoxContainer.new()
-	room_upgrade_content.custom_minimum_size = Vector2(360, 0)
-	room_upgrade_popup.add_child(room_upgrade_content)
-
-	room_unlock_popup = PopupPanel.new()
-	room_unlock_popup.name = "RoomUnlockPopup"
-	add_child(room_unlock_popup)
-	room_unlock_content = VBoxContainer.new()
-	room_unlock_content.custom_minimum_size = Vector2(360, 0)
-	room_unlock_popup.add_child(room_unlock_content)
-
-
 func refresh_finances(month_data: Array, current_balance: float):
 	clear_container(header_grid)
 	clear_container(label_grid)
@@ -510,10 +486,6 @@ func show_detail_view(title: String):
 		populate_loan_view()
 	elif title == "Reklama":
 		populate_advertisement_view()
-	elif title == "Izby":
-		populate_rooms_upgrade_view()
-	elif title == "Zamestnanci":
-		populate_employees_upgrade_view()
 	elif title == "Hotel":
 		populate_hotel_upgrade_view()
 	else:
@@ -559,25 +531,6 @@ func populate_advertisement_view():
 		detail_content.add_child(button)
 
 
-func show_rooms_upgrade_view():
-	show_detail_view("Izby")
-
-
-func populate_rooms_upgrade_view():
-	for room in finance.get_all_rooms():
-		add_room_upgrade_row(room)
-
-
-func show_employees_upgrade_view():
-	show_detail_view("Zamestnanci")
-
-
-func populate_employees_upgrade_view():
-	for section in finance.get_upgrade_sections("Zamestnanci"):
-		var section_name = str(section)
-		add_detail_button(section_name, Callable(self, "show_upgrade_section_view").bind("Zamestnanci", section_name))
-
-
 func show_hotel_upgrade_view():
 	show_detail_view("Hotel")
 
@@ -586,10 +539,6 @@ func populate_hotel_upgrade_view():
 	for section in finance.get_upgrade_sections("Hotel"):
 		var section_name = str(section)
 		add_detail_button(section_name, Callable(self, "show_upgrade_section_view").bind("Hotel", section_name))
-	var floor_button = Button.new()
-	floor_button.text = "Postaviť ďalšie poschodie - cenu doplníme neskôr"
-	floor_button.disabled = true
-	detail_content.add_child(floor_button)
 
 
 func show_upgrade_section_view(group_name: String, section_name: String):
@@ -643,106 +592,12 @@ func add_global_upgrade_row(upgrade: Dictionary):
 	row.add_child(description)
 
 
-func add_room_upgrade_row(room: Dictionary):
-	var row = HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_content.add_child(row)
-	var bg = Color.WHITE if bool(room.get("unlocked", false)) else Color(0.72, 0.72, 0.72)
-	var info = create_detail_label(finance.get_room_description(room), Vector2(520, 30), bg, HORIZONTAL_ALIGNMENT_LEFT)
-	row.add_child(info)
-	if bool(room.get("unlocked", false)):
-		if not finance.is_room_max_level(room):
-			var upgrade_button = Button.new()
-			upgrade_button.text = "Vylepšiť"
-			upgrade_button.pressed.connect(func(): show_room_upgrade_popup(int(room["number"])))
-			row.add_child(upgrade_button)
-	else:
-		var unlock_button = Button.new()
-		unlock_button.text = "Odomknúť " + finance.format_money(finance.get_room_unlock_cost())
-		unlock_button.disabled = finance.current_balance < finance.get_room_unlock_cost()
-		unlock_button.pressed.connect(func(): show_room_unlock_popup(int(room["number"])))
-		row.add_child(unlock_button)
-
-
 func add_detail_button(text: String, callback: Callable):
 	var button = Button.new()
 	button.text = text
 	button.custom_minimum_size = Vector2(220, 34)
 	button.pressed.connect(callback)
 	detail_content.add_child(button)
-
-
-func show_room_upgrade_popup(room_number: int):
-	pending_room_number = room_number
-	clear_container(room_upgrade_content)
-	var room = finance.get_room_by_number(room_number)
-	if room.is_empty():
-		return
-	room_upgrade_content.add_child(create_detail_label("Izba " + str(room_number), Vector2(360, 30), HEADER_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
-	var next_label = finance.get_next_room_level_label(room)
-	if next_label != "":
-		var block_reason = finance.get_room_category_upgrade_block_reason(room)
-		add_popup_purchase_button(room_upgrade_content, "Vylepšenie na " + next_label + " - " + finance.format_money(finance.get_room_upgrade_cost()), finance.get_room_upgrade_cost(), func():
-			if finance.buy_room_level_upgrade(room_number):
-				room_upgrade_popup.hide()
-				show_detail_view("Izby")
-		, block_reason != "", block_reason)
-	add_popup_purchase_button(room_upgrade_content, "Výmena kúpeľne na " + finance.get_opposite_bathroom_label(room) + " - " + finance.format_money(finance.get_room_change_cost()), finance.get_room_change_cost(), func():
-		if finance.buy_bathroom_change(room_number):
-			room_upgrade_popup.hide()
-			show_detail_view("Izby")
-	)
-	if finance.can_change_bed(room):
-		add_popup_purchase_button(room_upgrade_content, "Výmena postelí na " + finance.get_opposite_bed_label(room) + " - " + finance.format_money(finance.get_room_change_cost()), finance.get_room_change_cost(), func():
-			if finance.buy_bed_change(room_number):
-				room_upgrade_popup.hide()
-				show_detail_view("Izby")
-		)
-	room_upgrade_popup.popup_centered()
-
-
-func show_room_unlock_popup(room_number: int):
-	pending_room_number = room_number
-	clear_container(room_unlock_content)
-	var room = finance.get_room_by_number(room_number)
-	if room.is_empty():
-		return
-	room_unlock_content.add_child(create_detail_label("Odomknúť izbu " + str(room_number), Vector2(360, 30), HEADER_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
-	var bathroom_choice = OptionButton.new()
-	bathroom_choice.add_item("Sprcha")
-	bathroom_choice.set_item_metadata(0, "shower")
-	bathroom_choice.add_item("Vaňa")
-	bathroom_choice.set_item_metadata(1, "bathtub")
-	room_unlock_content.add_child(bathroom_choice)
-	var bed_choice = OptionButton.new()
-	if finance.can_change_bed(room):
-		bed_choice.add_item("Manželská posteľ")
-		bed_choice.set_item_metadata(0, true)
-		bed_choice.add_item("Oddelené lôžka")
-		bed_choice.set_item_metadata(1, false)
-		room_unlock_content.add_child(bed_choice)
-	var buy_button = Button.new()
-	buy_button.text = "Kúpiť za " + finance.format_money(finance.get_room_unlock_cost())
-	buy_button.disabled = finance.current_balance < finance.get_room_unlock_cost()
-	buy_button.pressed.connect(func():
-		var bathroom = str(bathroom_choice.get_item_metadata(bathroom_choice.selected))
-		var double_bed = bool(bed_choice.get_item_metadata(bed_choice.selected)) if finance.can_change_bed(room) else bool(room.get("double_bed", false))
-		if finance.buy_room_unlock(room_number, bathroom, double_bed):
-			room_unlock_popup.hide()
-			show_detail_view("Izby")
-	)
-	room_unlock_content.add_child(buy_button)
-	room_unlock_popup.popup_centered()
-
-
-func add_popup_purchase_button(parent: Node, text: String, price: float, callback: Callable, force_disabled = false, tooltip = ""):
-	var button = Button.new()
-	button.text = text
-	button.disabled = finance.current_balance < price or force_disabled
-	if str(tooltip) != "":
-		button.tooltip_text = str(tooltip)
-	button.pressed.connect(callback)
-	parent.add_child(button)
 
 
 func populate_loan_view():

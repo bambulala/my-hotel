@@ -528,9 +528,9 @@ func set_room_price_step(value: int):
 	print("financie debug: cenova hladina izieb ", room_price_step + 1, ", koeficient ", get_room_price_multiplier())
 
 
-func get_room_unlock_cost() -> float:
+func get_room_unlock_cost(room_number: int = 0) -> float:
 	if rooms_manager != null and rooms_manager.has_method("get_room_unlock_cost"):
-		return float(rooms_manager.get_room_unlock_cost())
+		return float(rooms_manager.get_room_unlock_cost(room_number))
 	return 1000.0
 
 
@@ -732,9 +732,12 @@ func buy_room_unlock(room_number: int, bathroom: String, double_bed: bool) -> bo
 		return false
 	if rooms_manager == null or not rooms_manager.has_method("unlock_room"):
 		return false
-	if not pay_investment(get_room_unlock_cost()):
+	if rooms_manager.has_method("can_unlock_room") and not bool(rooms_manager.can_unlock_room(room_number)):
 		return false
-	rooms_manager.unlock_room(room_number, bathroom, double_bed)
+	if not pay_investment(get_room_unlock_cost(room_number)):
+		return false
+	if not bool(rooms_manager.unlock_room(room_number, bathroom, double_bed)):
+		return false
 	rooms_changed.emit()
 	return true
 

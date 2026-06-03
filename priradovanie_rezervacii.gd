@@ -178,6 +178,104 @@ func apply_room_choice(reservation_id: int, action: String, room_number: int) ->
 	return {"ok": true, "reservation": reservation, "message": "rezervácia " + str(reservation_id) + " priradená na izby: " + str(rooms)}
 
 
+func get_move_room_options(reservation_id: int, from_room: int) -> Array:
+	var reservation = find_reservation_by_id(reservation_id)
+	if reservation.is_empty() or not can_change_room_assignment(reservation):
+		return []
+	var assigned_rooms = get_assigned_room_numbers(reservation)
+	if not assigned_rooms.has(from_room):
+		return []
+
+	var options = []
+	var moved_guest_count = max(get_room_guest_count(reservation, from_room), 1)
+	var total_guests = int(reservation.get("stay", {}).get("guest_count", 1))
+	for room in get_calendar_rooms():
+		var room_number = int(room.get("number", 0))
+		if room_number == from_room or assigned_rooms.has(room_number):
+			continue
+		if not is_room_available_for_reservation(room_number, reservation):
+			continue
+		if not should_show_room_for_remaining_guests(room, moved_guest_count, total_guests):
+			continue
+		var candidate_rooms = replace_assigned_room(assigned_rooms, from_room, room_number)
+		if get_rooms_capacity(candidate_rooms) < total_guests:
+			continue
+		if not can_assign_rooms(reservation, candidate_rooms):
+			continue
+		var state = get_room_choice_state_for_full_assignment(reservation, room, candidate_rooms)
+		options.append({
+			"room_number": room_number,
+			"state": state,
+			"valid": state != "invalid"
+		})
+	return options
+
+
+func move_assigned_room(reservation_id: int, from_room: int, to_room: int) -> Dictionary:
+	var reservation = find_reservation_by_id(reservation_id)
+	if reservation.is_empty():
+		return {"ok": false, "message": "rezervácia sa nenašla: " + str(reservation_id)}
+	if not can_change_room_assignment(reservation):
+		return {"ok": false, "reservation": reservation, "message": "Rezerváciu už nie je možné meniť."}
+	var assigned_rooms = get_assigned_room_numbers(reservation)
+	if not assigned_rooms.has(from_room):
+		return {"ok": false, "reservation": reservation, "message": "Pôvodná izba nie je v rezervácii."}
+	if assigned_rooms.has(to_room):
+		return {"ok": false, "reservation": reservation, "message": "Cieľová izba už je v rezervácii."}
+	if not is_room_available_for_reservation(to_room, reservation):
+		return {"ok": false, "reservation": reservation, "message": "Cieľová izba nie je voľná."}
+
+	var moved_rooms = replace_assigned_room(assigned_rooms, from_room, to_room)
+	if get_rooms_capacity(moved_rooms) < int(reservation.get("stay", {}).get("guest_count", 1)):
+		return {"ok": false, "reservation": reservation, "message": "Cieľová izba nemá dostatočnú kapacitu."}
+	if not can_assign_rooms(reservation, moved_rooms):
+		return {"ok": false, "reservation": reservation, "message": "Izbu sa nepodarilo priradiť."}
+
+	reservation["assigned_rooms"] = moved_rooms.duplicate()
+	reservation["status"] = "assigned" if is_assignment_complete(reservation) else "partial"
+	update_reservation_accommodation_price(reservation)
+	return {
+		"ok": true,
+		"reservation": reservation,
+		"message": "rezervácia " + str(reservation_id) + " presunutá z izby " + str(from_room) + " na izbu " + str(to_room)
+	}
+
+
+func get_move_room_warning_text(reservation_id: int, from_room: int, to_room: int) -> String:
+	var reservation = find_reservation_by_id(reservation_id)
+	if reservation.is_empty():
+		return ""
+	var assigned_rooms = get_assigned_room_numbers(reservation)
+	if not assigned_rooms.has(from_room):
+		return ""
+	var candidate_rooms = replace_assigned_room(assigned_rooms, from_room, to_room)
+	var missing = []
+	if has_specific_room_type_request(reservation) and not room_type_request_fulfilled(reservation, candidate_rooms):
+		missing.append("typ izby")
+	for requirement in reservation.get("requirements", []):
+		var requirement_id = str(requirement.get("id", ""))
+		var fulfilled = true
+		if requirement_id == "adjacent_rooms":
+			fulfilled = are_rooms_adjacent(candidate_rooms)
+		else:
+			fulfilled = is_requirement_fulfilled_by_any_room(requirement, candidate_rooms)
+		if not fulfilled:
+			missing.append(str(requirement.get("text", requirement.get("label", "požiadavka"))))
+	if missing.is_empty():
+		return ""
+	var missing_text = PackedStringArray()
+	for item in missing:
+		missing_text.append(str(item))
+	return "daná izba nespĺňa požiadavku: " + ", ".join(missing_text) + ", naozaj chceš presunúť?"
+
+
+func replace_assigned_room(assigned_rooms: Array, from_room: int, to_room: int) -> Array:
+	var result = []
+	for room_number in assigned_rooms:
+		result.append(to_room if int(room_number) == from_room else int(room_number))
+	return result
+
+
 func update_reservation_accommodation_price(reservation: Dictionary):
 	var assigned_rooms = get_assigned_room_numbers(reservation)
 	var nightly_price = calculate_assigned_accommodation_nightly_price(reservation, assigned_rooms)
@@ -248,6 +346,20 @@ func get_room_choice_state_for_current_step(reservation: Dictionary, room: Dicti
 		return "invalid"
 	if get_rooms_capacity(candidate_rooms) < int(reservation.get("stay", {}).get("guest_count", 1)):
 		return "valid"
+	if not has_specific_room_type_request(reservation):
+		return "valid" if do_rooms_fulfill_requirements(reservation, candidate_rooms) else "invalid"
+	if room_type_request_exactly_fulfilled(reservation, candidate_rooms):
+		return "valid" if do_selected_rooms_fulfill_regular_requirements(reservation, candidate_rooms) else "invalid"
+	if room_type_request_fulfilled(reservation, candidate_rooms):
+		return "substitute" if do_selected_rooms_fulfill_regular_requirements(reservation, candidate_rooms) else "invalid"
+	return "invalid"
+
+
+func get_room_choice_state_for_full_assignment(reservation: Dictionary, room: Dictionary, candidate_rooms: Array) -> String:
+	if get_rooms_capacity(candidate_rooms) < int(reservation.get("stay", {}).get("guest_count", 1)):
+		return "invalid"
+	if int(reservation.get("stay", {}).get("guest_count", 1)) == 1 and int(room.get("capacity", 2)) > 1:
+		return "invalid"
 	if not has_specific_room_type_request(reservation):
 		return "valid" if do_rooms_fulfill_requirements(reservation, candidate_rooms) else "invalid"
 	if room_type_request_exactly_fulfilled(reservation, candidate_rooms):
@@ -492,7 +604,11 @@ func get_room_guest_count(reservation: Dictionary, room_number: int) -> int:
 
 func get_calendar_rooms() -> Array:
 	if rooms_manager != null and rooms_manager.has_method("get_calendar_rooms"):
-		return rooms_manager.get_calendar_rooms()
+		var result = []
+		for room in rooms_manager.get_calendar_rooms():
+			if bool(room.get("unlocked", false)):
+				result.append(room)
+		return result
 	return []
 
 

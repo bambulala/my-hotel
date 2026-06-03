@@ -70,7 +70,6 @@ func setup_debug_panel():
 	content.add_child(create_debug_button("Add Money +100000", Callable(self, "debug_add_money")))
 	content.add_child(create_debug_button("Unlock All Upgrades", Callable(self, "debug_unlock_all_upgrades")))
 	content.add_child(create_debug_button("Unlock All Rooms", Callable(self, "debug_unlock_all_rooms")))
-	content.add_child(create_debug_button("Unlock Next Floor", Callable(self, "debug_unlock_next_floor")))
 	content.add_child(create_debug_button("Generate 10 Reservations", Callable(self, "debug_generate_reservations")))
 	content.add_child(create_debug_button("Auto Assign Reservations", Callable(self, "debug_auto_assign_reservations")))
 	content.add_child(create_debug_button("Force Random Event", Callable(self, "debug_force_random_event")))
@@ -161,15 +160,6 @@ func debug_unlock_all_rooms():
 	if rooms != null and rooms.has_method("debug_unlock_all_rooms"):
 		var count = int(rooms.debug_unlock_all_rooms())
 		debug_message("Odomknuté izby: " + str(count))
-	else:
-		debug_message("Izby node nenájdený.")
-
-
-func debug_unlock_next_floor():
-	var rooms = get_node_or_null("Izby")
-	if rooms != null and rooms.has_method("debug_unlock_next_floor"):
-		var count = int(rooms.debug_unlock_next_floor())
-		debug_message("Odomknuté ďalšie poschodie, izby: " + str(count))
 	else:
 		debug_message("Izby node nenájdený.")
 
@@ -631,9 +621,10 @@ func sync_generator_room_offers():
 func get_unlocked_floor_count() -> int:
 	var rooms = get_rooms_manager()
 	var highest = 1
-	if rooms != null and rooms.has_method("get_calendar_rooms"):
-		for room in rooms.get_calendar_rooms():
-			highest = max(highest, int(room.get("floor", 1)))
+	if rooms != null and rooms.has_method("get_all_rooms"):
+		for room in rooms.get_all_rooms():
+			if bool(room.get("unlocked", false)):
+				highest = max(highest, int(room.get("floor", 1)))
 	return highest
 
 

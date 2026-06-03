@@ -3,8 +3,10 @@ extends Node
 signal rooms_changed
 
 const ROOM_UNLOCK_COST = 1000.0
+const FLOOR_UNLOCK_COST = 0.0
 const ROOM_UPGRADE_COST = 1000.0
 const ROOM_CHANGE_COST = 1000.0
+const MAX_FLOORS = 13
 const STANDARD_TO_SUPERIOR_REQUIRED_ROOMS = 40
 const SUPERIOR_TO_DELUXE_REQUIRED_ROOMS = 30
 const PRICE_MULTIPLIERS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75]
@@ -80,11 +82,16 @@ func get_all_rooms() -> Array:
 
 func get_calendar_rooms() -> Array:
 	update_room_prices()
-	var unlocked = []
+	var visible_rooms = []
+	var next_locked_number = get_next_unlockable_room_number()
 	for room in rooms:
 		if bool(room.get("unlocked", false)):
-			unlocked.append(room.duplicate(true))
-	return unlocked
+			visible_rooms.append(room.duplicate(true))
+		elif int(room.get("number", 0)) == next_locked_number:
+			var locked_room = room.duplicate(true)
+			locked_room["unlock_candidate"] = true
+			visible_rooms.append(locked_room)
+	return visible_rooms
 
 
 func get_room_by_number(room_number: int) -> Dictionary:
@@ -94,7 +101,35 @@ func get_room_by_number(room_number: int) -> Dictionary:
 	return {}
 
 
+func get_next_unlockable_room_number() -> int:
+	ensure_next_floor_unlock_candidate()
+	var candidates = []
+	for room in rooms:
+		if not bool(room.get("unlocked", false)):
+			candidates.append(int(room.get("number", 0)))
+	candidates.sort()
+	return int(candidates[0]) if not candidates.is_empty() else 0
+
+
+func ensure_next_floor_unlock_candidate():
+	for room in rooms:
+		if not bool(room.get("unlocked", false)):
+			return
+	var next_floor = get_highest_floor() + 1
+	if next_floor <= MAX_FLOORS:
+		add_floor_rooms(next_floor)
+		update_room_prices()
+		print("izby debug: pripravené nové poschodie ", next_floor, " cez izbu ", next_floor * 100 + 1)
+
+
+func can_unlock_room(room_number: int) -> bool:
+	return room_number > 0 and room_number == get_next_unlockable_room_number()
+
+
 func debug_unlock_all_rooms() -> int:
+	for floor in range(1, MAX_FLOORS + 1):
+		if not has_floor(floor):
+			add_floor_rooms(floor)
 	var unlocked_count = 0
 	for room in rooms:
 		if not bool(room.get("unlocked", false)):
@@ -103,23 +138,6 @@ func debug_unlock_all_rooms() -> int:
 	update_room_prices()
 	rooms_changed.emit()
 	print("izby debug: debug odomknuté všetky izby, nové: ", unlocked_count)
-	return unlocked_count
-
-
-func debug_unlock_next_floor() -> int:
-	var next_floor = get_highest_floor() + 1
-	if next_floor < 2:
-		next_floor = 2
-	if not has_floor(next_floor):
-		add_floor_rooms(next_floor)
-	var unlocked_count = 0
-	for room in rooms:
-		if int(room.get("floor", 0)) == next_floor and not bool(room.get("unlocked", false)):
-			room["unlocked"] = true
-			unlocked_count += 1
-	update_room_prices()
-	rooms_changed.emit()
-	print("izby debug: debug odomknuté poschodie ", next_floor, ", izby: ", unlocked_count)
 	return unlocked_count
 
 
@@ -165,8 +183,24 @@ func get_room_price_steps_count() -> int:
 	return PRICE_MULTIPLIERS.size()
 
 
-func get_room_unlock_cost() -> float:
-	return ROOM_UNLOCK_COST
+func get_room_unlock_cost(room_number: int = 0) -> float:
+	return ROOM_UNLOCK_COST + get_new_floor_unlock_cost(room_number)
+
+
+func get_new_floor_unlock_cost(room_number: int) -> float:
+	return FLOOR_UNLOCK_COST if is_new_floor_unlock_room(room_number) else 0.0
+
+
+func is_new_floor_unlock_room(room_number: int) -> bool:
+	if room_number <= 0 or room_number % 100 != 1:
+		return false
+	var floor = int(room_number / 100)
+	if floor <= 1:
+		return false
+	for room in rooms:
+		if int(room.get("floor", 0)) == floor and bool(room.get("unlocked", false)):
+			return false
+	return true
 
 
 func get_room_upgrade_cost() -> float:
@@ -375,14 +409,17 @@ func change_room_bed(room_number: int) -> bool:
 
 func unlock_room(room_number: int, bathroom: String, double_bed: bool) -> bool:
 	var room = get_room_by_number(room_number)
-	if room.is_empty():
+	if room.is_empty() or not can_unlock_room(room_number):
 		return false
+	var opens_new_floor = is_new_floor_unlock_room(room_number)
 	room["unlocked"] = true
 	room["bathroom"] = bathroom
 	if can_change_bed(room):
 		room["double_bed"] = double_bed
 	update_room_prices()
 	rooms_changed.emit()
+	if opens_new_floor:
+		print("izby debug: odomknuté nové poschodie ", int(room_number / 100), " cez izbu ", room_number)
 	return true
 
 

@@ -52,7 +52,7 @@ func get_visible_rooms(source_rooms: Array) -> Array:
 		return result
 
 	for room in source_rooms:
-		if bool(room.get("unlocked", true)):
+		if bool(room.get("unlocked", true)) or bool(room.get("unlock_candidate", false)):
 			result.append(room)
 	return result
 

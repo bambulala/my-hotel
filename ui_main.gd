@@ -59,6 +59,8 @@ var calendar_header_scroll: ScrollContainer
 var calendar_room_scroll: ScrollContainer
 var calendar_body_scroll: ScrollContainer
 var calendar_horizontal_scrollbar: HScrollBar
+var calendar_room_filter = "all"
+var calendar_filter_buttons = {}
 var finance_content
 var global_date_label: Label
 var global_balance_label: Label
@@ -474,6 +476,7 @@ func setup_calendar_layout():
 	var h_sync_callable = Callable(self, "_on_calendar_horizontal_scrollbar_changed")
 	if calendar_horizontal_scrollbar != null and not calendar_horizontal_scrollbar.value_changed.is_connected(h_sync_callable):
 		calendar_horizontal_scrollbar.value_changed.connect(h_sync_callable)
+	setup_calendar_room_filter_row(frame)
 	var body_v_scroll = calendar_body_scroll.get_v_scroll_bar()
 	var v_sync_callable = Callable(self, "_sync_calendar_room_scroll")
 	if body_v_scroll != null and not body_v_scroll.value_changed.is_connected(v_sync_callable):
@@ -486,6 +489,69 @@ func setup_calendar_layout():
 		calendar_body_scroll.gui_input.connect(wheel_callable)
 
 	print("ui debug: layout kalendára pripravený")
+
+
+func setup_calendar_room_filter_row(frame: Node):
+	var filter_row = frame.get_node_or_null("CalendarRoomFilterRow")
+	if filter_row == null:
+		filter_row = HBoxContainer.new()
+		filter_row.name = "CalendarRoomFilterRow"
+		filter_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		filter_row.custom_minimum_size = Vector2(0, 30)
+		filter_row.add_theme_constant_override("separation", 6)
+		frame.add_child(filter_row)
+	else:
+		clear_container(filter_row)
+	calendar_filter_buttons.clear()
+	var label = Label.new()
+	label.text = "filtrovať izby:"
+	label.custom_minimum_size = Vector2(ROOM_COLUMN_WIDTH + 86, 28)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", Color.WHITE)
+	filter_row.add_child(label)
+	for option in get_calendar_room_filter_options():
+		var button = Button.new()
+		button.text = str(option["label"])
+		button.custom_minimum_size = Vector2(58 if str(option["key"]) != "all" else 76, 24)
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(Callable(self, "_on_calendar_room_filter_pressed").bind(str(option["key"])))
+		filter_row.add_child(button)
+		calendar_filter_buttons[str(option["key"])] = button
+	update_calendar_room_filter_buttons()
+
+
+func get_calendar_room_filter_options() -> Array:
+	return [
+		{"key": "all", "label": "všetky"},
+		{"key": "single", "label": "1L"},
+		{"key": "double", "label": "2L"},
+		{"key": "triple", "label": "3L"},
+		{"key": "suite", "label": "Suite"},
+		{"key": "apartment", "label": "Apt"}
+	]
+
+
+func _on_calendar_room_filter_pressed(filter_key: String):
+	if calendar_room_filter == filter_key:
+		return
+	calendar_room_filter = filter_key
+	build_calendar_model()
+	if calendar_body_scroll != null:
+		calendar_body_scroll.scroll_vertical = 0
+		_sync_calendar_room_scroll(0)
+	populate_calendar_view()
+	update_calendar_room_filter_buttons()
+
+
+func update_calendar_room_filter_buttons():
+	for key in calendar_filter_buttons.keys():
+		var button = calendar_filter_buttons[key]
+		if button == null:
+			continue
+		var active = str(key) == calendar_room_filter
+		apply_button_style(button, Color(0.18, 0.38, 0.24) if active else Color(0.14, 0.18, 0.17), 4)
+		button.add_theme_color_override("font_color", Color.WHITE)
 
 
 func setup_reservations_scroll():
@@ -782,6 +848,7 @@ func build_calendar_model():
 	var source_rooms = []
 	if rooms_manager != null and rooms_manager.has_method("get_calendar_rooms"):
 		source_rooms = rooms_manager.get_calendar_rooms()
+	source_rooms = filter_calendar_rooms(source_rooms)
 	if calendar_manager != null and calendar_manager.has_method("setup_model"):
 		calendar_manager.setup_model(source_rooms, reservations, CALENDAR_FUTURE_DAYS)
 		calendar_rooms = calendar_manager.get_rooms()
@@ -790,6 +857,16 @@ func build_calendar_model():
 		push_error("ui debug: Kalendar manager sa nenasiel, model kalendara sa nevytvoril")
 		calendar_rooms.clear()
 		calendar_days.clear()
+
+
+func filter_calendar_rooms(source_rooms: Array) -> Array:
+	if calendar_room_filter == "all":
+		return source_rooms
+	var filtered = []
+	for room in source_rooms:
+		if str(room.get("type", "")) == calendar_room_filter:
+			filtered.append(room)
+	return filtered
 
 
 func create_date(year: int, month: int, day: int) -> int:
