@@ -7,12 +7,83 @@ var rooms_manager
 func setup(source_node, rooms_node):
 	reservation_source = source_node
 	rooms_manager = rooms_node
-	if rooms_manager != null and "reservation_source" in rooms_manager:
-		rooms_manager.reservation_source = reservation_source
 
 
 func refresh_sources(source_node, rooms_node):
 	setup(source_node, rooms_node)
+
+
+func auto_assign_reservations(source_node = null, employees_manager = null, force = false) -> Dictionary:
+	if source_node != null:
+		reservation_source = source_node
+	if not force and not can_use_auto_assignment(employees_manager):
+		return {"assigned": 0, "partial": 0, "failed": 0, "enabled": false}
+	if reservation_source == null:
+		return {"assigned": 0, "partial": 0, "failed": 0, "enabled": true}
+	var source_reservations = reservation_source.all_reservations if "all_reservations" in reservation_source else []
+	var assigned_count = 0
+	var partial_count = 0
+	var failed_count = 0
+	for reservation in source_reservations:
+		if should_skip_auto_assignment(reservation):
+			continue
+		reservation["assigned_rooms"] = []
+		reservation["status"] = "new"
+		var guard = 0
+		while not is_assignment_complete(reservation) and guard < 20:
+			guard += 1
+			var chosen_room = pick_auto_assignment_room(reservation)
+			if chosen_room <= 0:
+				break
+			var selected_rooms = get_assigned_room_numbers(reservation)
+			selected_rooms.append(chosen_room)
+			if not can_assign_rooms(reservation, selected_rooms):
+				break
+			reservation["assigned_rooms"] = selected_rooms.duplicate()
+		if is_assignment_complete(reservation):
+			reservation["status"] = "assigned"
+			update_reservation_accommodation_price(reservation)
+			assigned_count += 1
+		elif get_assigned_room_numbers(reservation).size() > 0:
+			reservation["status"] = "partial"
+			update_reservation_accommodation_price(reservation)
+			partial_count += 1
+		else:
+			failed_count += 1
+	print("priraďovanie rezervácií debug: auto assign assigned=", assigned_count, ", partial=", partial_count, ", failed=", failed_count)
+	return {"assigned": assigned_count, "partial": partial_count, "failed": failed_count, "enabled": true}
+
+
+func can_use_auto_assignment(employees_manager) -> bool:
+	if employees_manager != null and employees_manager.has_method("can_auto_assign_reservations"):
+		return bool(employees_manager.can_auto_assign_reservations())
+	return false
+
+
+func should_skip_auto_assignment(reservation: Dictionary) -> bool:
+	if str(reservation.get("status", "")) == "rejected_today":
+		return true
+	if is_assignment_complete(reservation):
+		return true
+	var arrival = int(reservation.get("stay", {}).get("arrival", 0))
+	var departure = int(reservation.get("stay", {}).get("departure", 0))
+	var today = Datum.get_timestamp()
+	return departure <= today or arrival < today
+
+
+func pick_auto_assignment_room(reservation: Dictionary) -> int:
+	var fallback_room = 0
+	for option in get_room_selector_options(reservation):
+		if str(option.get("action", "")) != "toggle_room":
+			continue
+		if not bool(option.get("valid", false)):
+			continue
+		var room_number = int(option.get("room_number", 0))
+		if str(option.get("state", "")) == "valid":
+			return room_number
+		if fallback_room <= 0:
+			fallback_room = room_number
+	return fallback_room
 
 
 func can_change_room_assignment(reservation: Dictionary) -> bool:
@@ -25,9 +96,35 @@ func can_change_room_assignment(reservation: Dictionary) -> bool:
 func get_room_selector_options(reservation: Dictionary) -> Array:
 	if not can_change_room_assignment(reservation):
 		return []
-	if rooms_manager != null and rooms_manager.has_method("get_room_selector_options"):
-		return rooms_manager.get_room_selector_options(reservation)
-	return []
+	var options = []
+	if not get_assigned_room_numbers(reservation).is_empty():
+		options.append({"label": "vymazať výber", "action": "clear", "valid": true, "state": "control"})
+	var suitable_options = []
+	var substitute_options = []
+	var invalid_options = []
+	for room in get_room_selector_rooms(reservation):
+		var room_number = int(room["number"])
+		var candidate_rooms = get_assigned_room_numbers(reservation)
+		candidate_rooms.append(room_number)
+		var state = get_room_choice_state_for_current_step(reservation, room, candidate_rooms)
+		var option = {
+			"label": str(room_number),
+			"action": "toggle_room",
+			"room_number": room_number,
+			"valid": state != "invalid",
+			"state": state
+		}
+		if state == "invalid":
+			invalid_options.append(option)
+		elif state == "substitute":
+			substitute_options.append(option)
+		else:
+			suitable_options.append(option)
+	options.append_array(suitable_options)
+	options.append_array(substitute_options)
+	options.append_array(invalid_options)
+	options.append({"label": "odmietnuť", "action": "reject", "valid": true, "state": "control"})
+	return options
 
 
 func get_room_selector_text(reservation: Dictionary) -> String:
@@ -49,6 +146,7 @@ func apply_room_choice(reservation_id: int, action: String, room_number: int) ->
 	if action == "reject":
 		reservation["status"] = "rejected_today"
 		reservation["assigned_rooms"] = []
+		update_reservation_accommodation_price(reservation)
 		return {"ok": true, "reservation": reservation, "message": "rezervácia " + str(reservation_id) + " odmietnutá"}
 
 	if action == "clear":
@@ -81,148 +179,149 @@ func apply_room_choice(reservation_id: int, action: String, room_number: int) ->
 
 
 func update_reservation_accommodation_price(reservation: Dictionary):
-	if rooms_manager != null and rooms_manager.has_method("update_reservation_accommodation_price"):
-		rooms_manager.update_reservation_accommodation_price(reservation)
+	var assigned_rooms = get_assigned_room_numbers(reservation)
+	var nightly_price = calculate_assigned_accommodation_nightly_price(reservation, assigned_rooms)
+	var nights = int(reservation.get("stay", {}).get("nights", 0))
+	var prices = reservation.get("prices", {})
+	prices["accommodation_per_night"] = round_money(nightly_price)
+	prices["accommodation"] = round_money(nightly_price * nights)
+	prices["total"] = round_money(float(prices.get("breakfast", 0.0)) + float(prices.get("dinner", 0.0)) + float(prices.get("accommodation", 0.0)) + float(prices.get("extras", 0.0)))
+	reservation["prices"] = prices
 
 
 func calculate_assigned_accommodation_nightly_price(reservation: Dictionary, room_numbers: Array) -> float:
-	if rooms_manager != null and rooms_manager.has_method("calculate_assigned_accommodation_nightly_price"):
-		return float(rooms_manager.calculate_assigned_accommodation_nightly_price(reservation, room_numbers))
-	return 0.0
+	if room_numbers.is_empty():
+		return 0.0
+	var assigned_price = get_rooms_nightly_price(room_numbers)
+	if not has_specific_room_type_request(reservation):
+		return assigned_price
+	if room_type_request_exactly_fulfilled(reservation, room_numbers):
+		return assigned_price
+	var request_price = get_room_request_price_cap(reservation)
+	if assigned_price >= request_price and request_price > 0.0:
+		return request_price
+	return assigned_price
 
 
 func get_rooms_nightly_price(room_numbers: Array) -> float:
-	if rooms_manager != null and rooms_manager.has_method("get_rooms_nightly_price"):
-		return float(rooms_manager.get_rooms_nightly_price(room_numbers))
-	return 0.0
+	var total = 0.0
+	for room_number in room_numbers:
+		var room = get_room_by_number(int(room_number))
+		total += float(room.get("base_price_per_night", room.get("price_per_night", 0.0)))
+	return round_money(total)
 
 
 func get_room_selector_rooms(reservation: Dictionary) -> Array:
-	if rooms_manager != null and rooms_manager.has_method("get_room_selector_rooms"):
-		return rooms_manager.get_room_selector_rooms(reservation)
-	return []
+	var result = []
+	var selected = get_assigned_room_numbers(reservation)
+	var remaining_guests = get_remaining_guest_count(reservation)
+	if remaining_guests <= 0:
+		return result
+	var total_guests = int(reservation.get("stay", {}).get("guest_count", 1))
+	for room in get_calendar_rooms():
+		var room_number = int(room["number"])
+		if selected.has(room_number):
+			continue
+		if not is_room_available_for_reservation(room_number, reservation):
+			continue
+		if not should_show_room_for_remaining_guests(room, remaining_guests, total_guests):
+			continue
+		result.append(room)
+	return result
 
 
 func should_show_room_for_remaining_guests(room: Dictionary, remaining_guests: int, total_guests: int) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("should_show_room_for_remaining_guests"):
-		return bool(rooms_manager.should_show_room_for_remaining_guests(room, remaining_guests, total_guests))
+	var capacity = int(room.get("capacity", 2))
+	if capacity <= 0:
+		return false
+	if total_guests == 1:
+		return capacity <= 2
+	if remaining_guests % 2 == 0 and capacity == 1:
+		return false
+	if capacity > total_guests + 2:
+		return false
 	return true
 
 
 func get_room_choice_state_for_current_step(reservation: Dictionary, room: Dictionary, candidate_rooms: Array) -> String:
-	if rooms_manager != null and rooms_manager.has_method("get_room_choice_state_for_current_step"):
-		return str(rooms_manager.get_room_choice_state_for_current_step(reservation, room, candidate_rooms))
-	return "valid"
+	if int(reservation.get("stay", {}).get("guest_count", 1)) == 1 and int(room.get("capacity", 2)) > 1:
+		return "invalid"
+	if get_rooms_capacity(candidate_rooms) < int(reservation.get("stay", {}).get("guest_count", 1)):
+		return "valid"
+	if not has_specific_room_type_request(reservation):
+		return "valid" if do_rooms_fulfill_requirements(reservation, candidate_rooms) else "invalid"
+	if room_type_request_exactly_fulfilled(reservation, candidate_rooms):
+		return "valid" if do_selected_rooms_fulfill_regular_requirements(reservation, candidate_rooms) else "invalid"
+	if room_type_request_fulfilled(reservation, candidate_rooms):
+		return "substitute" if do_selected_rooms_fulfill_regular_requirements(reservation, candidate_rooms) else "invalid"
+	return "invalid"
 
 
 func get_remaining_guest_count(reservation: Dictionary) -> int:
-	if rooms_manager != null and rooms_manager.has_method("get_remaining_guest_count"):
-		return int(rooms_manager.get_remaining_guest_count(reservation))
-	return 0
+	var guests = int(reservation.get("stay", {}).get("guest_count", 1))
+	return max(guests - get_selected_room_capacity(reservation), 0)
 
 
 func get_selected_room_capacity(reservation: Dictionary) -> int:
-	if rooms_manager != null and rooms_manager.has_method("get_selected_room_capacity"):
-		return int(rooms_manager.get_selected_room_capacity(reservation))
-	return 0
+	return get_rooms_capacity(get_assigned_room_numbers(reservation))
 
 
 func get_remaining_room_count(reservation: Dictionary) -> int:
-	if rooms_manager != null and rooms_manager.has_method("get_remaining_room_count"):
-		return int(rooms_manager.get_remaining_room_count(reservation))
-	return 0
+	var remaining_guests = get_remaining_guest_count(reservation)
+	if remaining_guests <= 0:
+		return 0
+	var available_capacities = []
+	for room in get_calendar_rooms():
+		var room_number = int(room["number"])
+		if get_assigned_room_numbers(reservation).has(room_number):
+			continue
+		if not is_room_available_for_reservation(room_number, reservation):
+			continue
+		if should_show_room_for_remaining_guests(room, remaining_guests, int(reservation.get("stay", {}).get("guest_count", 1))):
+			available_capacities.append(int(room.get("capacity", 2)))
+	available_capacities.sort()
+	available_capacities.reverse()
+	var used = 0
+	var covered = 0
+	for capacity in available_capacities:
+		if covered >= remaining_guests:
+			break
+		covered += capacity
+		used += 1
+	return used
 
 
 func is_assignment_complete(reservation: Dictionary) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("is_assignment_complete"):
-		return bool(rooms_manager.is_assignment_complete(reservation))
-	return get_assigned_room_numbers(reservation).size() > 0
+	return get_assigned_room_numbers(reservation).size() > 0 and get_remaining_guest_count(reservation) <= 0
 
 
-func can_assign_rooms(reservation: Dictionary, rooms: Array) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("can_assign_rooms"):
-		return bool(rooms_manager.can_assign_rooms(reservation, rooms))
+func can_assign_rooms(reservation: Dictionary, selected_rooms: Array) -> bool:
+	if selected_rooms.is_empty():
+		return true
+	var unique_rooms = []
+	for room_number in selected_rooms:
+		if unique_rooms.has(int(room_number)):
+			return false
+		unique_rooms.append(int(room_number))
+		if not is_room_available_for_reservation(int(room_number), reservation):
+			return false
+	if get_rooms_capacity(selected_rooms) > int(reservation.get("stay", {}).get("guest_count", 1)) + 2:
+		return false
 	return true
 
 
 func get_rooms_capacity(room_numbers: Array) -> int:
-	if rooms_manager != null and rooms_manager.has_method("get_rooms_capacity"):
-		return int(rooms_manager.get_rooms_capacity(room_numbers))
-	return 0
+	var capacity = 0
+	for room_number in room_numbers:
+		var room = get_room_by_number(int(room_number))
+		capacity += int(room.get("capacity", 0))
+	return capacity
 
 
 func is_room_available_for_reservation(room_number: int, reservation: Dictionary) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("is_room_available_for_reservation"):
-		return bool(rooms_manager.is_room_available_for_reservation(room_number, reservation))
 	if reservation_source != null and reservation_source.has_method("is_room_available_for_reservation"):
 		return bool(reservation_source.is_room_available_for_reservation(room_number, reservation))
 	return true
-
-
-func reservation_requirements_fulfilled(reservation: Dictionary) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("reservation_requirements_fulfilled"):
-		return bool(rooms_manager.reservation_requirements_fulfilled(reservation))
-	return true
-
-
-func do_rooms_fulfill_requirements(reservation: Dictionary, room_numbers: Array) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("do_rooms_fulfill_requirements"):
-		return bool(rooms_manager.do_rooms_fulfill_requirements(reservation, room_numbers))
-	return true
-
-
-func has_specific_room_type_request(reservation: Dictionary) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("has_specific_room_type_request"):
-		return bool(rooms_manager.has_specific_room_type_request(reservation))
-	return false
-
-
-func room_type_request_fulfilled(reservation: Dictionary, room_numbers: Array) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("room_type_request_fulfilled"):
-		return bool(rooms_manager.room_type_request_fulfilled(reservation, room_numbers))
-	return true
-
-
-func room_type_request_exactly_fulfilled(reservation: Dictionary, room_numbers: Array) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("room_type_request_exactly_fulfilled"):
-		return bool(rooms_manager.room_type_request_exactly_fulfilled(reservation, room_numbers))
-	return true
-
-
-func does_room_match_room_request(room: Dictionary, request: Dictionary, request_kind: String) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("does_room_match_room_request"):
-		return bool(rooms_manager.does_room_match_room_request(room, request, request_kind))
-	return false
-
-
-func get_room_request_price_cap(reservation: Dictionary) -> float:
-	if rooms_manager != null and rooms_manager.has_method("get_room_request_price_cap"):
-		return float(rooms_manager.get_room_request_price_cap(reservation))
-	return 0.0
-
-
-func do_selected_rooms_fulfill_regular_requirements(reservation: Dictionary, room_numbers: Array) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("do_selected_rooms_fulfill_regular_requirements"):
-		return bool(rooms_manager.do_selected_rooms_fulfill_regular_requirements(reservation, room_numbers))
-	return true
-
-
-func is_requirement_fulfilled_by_any_room(requirement: Dictionary, room_numbers: Array) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("is_requirement_fulfilled_by_any_room"):
-		return bool(rooms_manager.is_requirement_fulfilled_by_any_room(requirement, room_numbers))
-	return false
-
-
-func is_requirement_fulfilled(requirement: Dictionary, room: Dictionary, assigned_rooms: Array) -> bool:
-	if rooms_manager != null and rooms_manager.has_method("is_requirement_fulfilled"):
-		return bool(rooms_manager.is_requirement_fulfilled(requirement, room, assigned_rooms))
-	return false
-
-
-func get_room_guest_count(reservation: Dictionary, room_number: int) -> int:
-	if rooms_manager != null and rooms_manager.has_method("get_room_guest_count"):
-		return int(rooms_manager.get_room_guest_count(reservation, room_number))
-	return 0
 
 
 func get_assigned_room_numbers(reservation: Dictionary) -> Array:
@@ -232,6 +331,175 @@ func get_assigned_room_numbers(reservation: Dictionary) -> Array:
 	for room in reservation.get("assigned_rooms", []):
 		result.append(int(room.get("number", 0)) if room is Dictionary else int(room))
 	return result
+
+
+func reservation_requirements_fulfilled(reservation: Dictionary) -> bool:
+	return do_rooms_fulfill_requirements(reservation, get_assigned_room_numbers(reservation))
+
+
+func do_rooms_fulfill_requirements(reservation: Dictionary, room_numbers: Array) -> bool:
+	var requirements = reservation.get("requirements", [])
+	if room_numbers.is_empty():
+		return requirements.is_empty() and not has_specific_room_type_request(reservation)
+	if not room_type_request_fulfilled(reservation, room_numbers):
+		return false
+	if requirements.is_empty():
+		return true
+	for requirement in requirements:
+		if str(requirement.get("id", "")) == "adjacent_rooms":
+			if not are_rooms_adjacent(room_numbers):
+				return false
+			continue
+		if not is_requirement_fulfilled_by_any_room(requirement, room_numbers):
+			return false
+	return true
+
+
+func has_specific_room_type_request(reservation: Dictionary) -> bool:
+	return bool(reservation.get("room_request", {}).get("specific_request", false))
+
+
+func allows_partial_room_type_request(reservation: Dictionary) -> bool:
+	return bool(reservation.get("room_request", {}).get("partial_match", false))
+
+
+func room_type_request_fulfilled(reservation: Dictionary, room_numbers: Array) -> bool:
+	if not has_specific_room_type_request(reservation):
+		return true
+	if room_type_request_exactly_fulfilled(reservation, room_numbers):
+		return true
+	var request_price = get_room_request_price_cap(reservation)
+	if allows_partial_room_type_request(reservation):
+		return partial_room_type_substitute_fulfilled(room_numbers, request_price)
+	return request_price > 0.0 and get_rooms_nightly_price(room_numbers) >= request_price
+
+
+func partial_room_type_substitute_fulfilled(room_numbers: Array, request_price: float) -> bool:
+	if request_price <= 0.0:
+		return false
+	for room_number in room_numbers:
+		var room = get_room_by_number(int(room_number))
+		if float(room.get("base_price_per_night", room.get("price_per_night", 0.0))) >= request_price:
+			return true
+	return false
+
+
+func room_type_request_exactly_fulfilled(reservation: Dictionary, room_numbers: Array) -> bool:
+	var requested_rooms = reservation.get("room_request", {}).get("rooms", [])
+	if requested_rooms.is_empty():
+		return true
+	if room_numbers.size() < requested_rooms.size():
+		return false
+	if not allows_partial_room_type_request(reservation) and room_numbers.size() != requested_rooms.size():
+		return false
+	var used_indexes = []
+	for request in requested_rooms:
+		var matched = false
+		for i in range(room_numbers.size()):
+			if used_indexes.has(i):
+				continue
+			var room = get_room_by_number(int(room_numbers[i]))
+			if does_room_match_room_request(room, request, str(reservation.get("room_request", {}).get("request_kind", "type"))):
+				used_indexes.append(i)
+				matched = true
+				break
+		if not matched:
+			return false
+	return true
+
+
+func does_room_match_room_request(room: Dictionary, request: Dictionary, request_kind: String) -> bool:
+	if room.is_empty():
+		return false
+	if request_kind == "room":
+		return int(room.get("number", 0)) == int(request.get("number", -1))
+	if str(room.get("type", "")) != str(request.get("type", "")):
+		return false
+	if request_kind == "standard" or request_kind == "level":
+		if str(room.get("category", "")) != str(request.get("category", "")):
+			return false
+	if request_kind == "level":
+		if int(room.get("level", 0)) != int(request.get("level", 0)):
+			return false
+	return true
+
+
+func get_room_request_price_cap(reservation: Dictionary) -> float:
+	var total = 0.0
+	var request_kind = str(reservation.get("room_request", {}).get("request_kind", "type"))
+	for request in reservation.get("room_request", {}).get("rooms", []):
+		total += get_single_room_request_price_cap(request, request_kind)
+	return round_money(total)
+
+
+func get_single_room_request_price_cap(request: Dictionary, request_kind: String) -> float:
+	var best = 0.0
+	for room in get_calendar_rooms():
+		if does_room_match_room_request(room, request, request_kind):
+			best = max(best, float(room.get("base_price_per_night", room.get("price_per_night", 0.0))))
+	return best
+
+
+func do_selected_rooms_fulfill_regular_requirements(reservation: Dictionary, room_numbers: Array) -> bool:
+	for requirement in reservation.get("requirements", []):
+		if str(requirement.get("id", "")) == "adjacent_rooms":
+			continue
+		if not is_requirement_fulfilled_by_any_room(requirement, room_numbers):
+			return false
+	return true
+
+
+func is_requirement_fulfilled_by_any_room(requirement: Dictionary, room_numbers: Array) -> bool:
+	for room_number in room_numbers:
+		var room = get_room_by_number(int(room_number))
+		if is_requirement_fulfilled(requirement, room, room_numbers):
+			return true
+	return false
+
+
+func is_requirement_fulfilled(requirement: Dictionary, room: Dictionary, assigned_rooms: Array) -> bool:
+	if room.is_empty():
+		return false
+	var requirement_id = str(requirement.get("id", ""))
+	match requirement_id:
+		"double_bed":
+			return bool(room.get("double_bed", false))
+		"floor":
+			return int(room.get("floor", -1)) == int(requirement.get("value", -2))
+		"mountain_view":
+			return bool(room.get("mountain_view", false))
+		"adjacent_rooms":
+			return are_rooms_adjacent(assigned_rooms)
+		"bathroom":
+			return str(room.get("bathroom", "")) == str(requirement.get("value", ""))
+		_:
+			return false
+
+
+func get_room_guest_count(reservation: Dictionary, room_number: int) -> int:
+	var total = int(reservation.get("stay", {}).get("guest_count", 1))
+	var assigned_rooms = get_assigned_room_numbers(reservation)
+	var remaining = total
+	for assigned_room_number in assigned_rooms:
+		var room = get_room_by_number(int(assigned_room_number))
+		var capacity = int(room.get("capacity", 2))
+		var room_guest_count = min(capacity, remaining)
+		if int(assigned_room_number) == room_number:
+			return room_guest_count
+		remaining -= room_guest_count
+	return 0
+
+
+func get_calendar_rooms() -> Array:
+	if rooms_manager != null and rooms_manager.has_method("get_calendar_rooms"):
+		return rooms_manager.get_calendar_rooms()
+	return []
+
+
+func get_room_by_number(room_number: int) -> Dictionary:
+	if rooms_manager != null and rooms_manager.has_method("get_room_by_number"):
+		return rooms_manager.get_room_by_number(room_number)
+	return {}
 
 
 func find_reservation_by_id(reservation_id: int) -> Dictionary:
@@ -257,3 +525,18 @@ func format_room_count_text(count: int) -> String:
 	if count >= 2 and count <= 4:
 		return str(count) + " izby"
 	return str(count) + " izieb"
+
+
+func are_rooms_adjacent(room_numbers: Array) -> bool:
+	if room_numbers.size() <= 1:
+		return false
+	var sorted_rooms = room_numbers.duplicate()
+	sorted_rooms.sort()
+	for i in range(1, sorted_rooms.size()):
+		if int(sorted_rooms[i]) != int(sorted_rooms[i - 1]) + 1:
+			return false
+	return true
+
+
+func round_money(value: float) -> float:
+	return round(value * 100.0) / 100.0

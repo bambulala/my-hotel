@@ -48,20 +48,7 @@ func get_rooms() -> Array:
 func get_visible_rooms(source_rooms: Array) -> Array:
 	var result = []
 	if source_rooms.is_empty():
-		for number in range(101, 111):
-			var even = number % 2 == 0
-			result.append({
-				"number": number,
-				"type": "single" if number == 101 else "double",
-				"category": "standard",
-				"level": 1,
-				"floor": 1,
-				"capacity": 1 if number == 101 else 2,
-				"unlocked": true,
-				"double_bed": even and number != 101,
-				"bathroom": "bathtub" if even else "shower",
-				"mountain_view": true
-			})
+		push_warning("Kalendar: zoznam izieb je prázdny, kalendár nebude zobrazovať fallback izby.")
 		return result
 
 	for room in source_rooms:

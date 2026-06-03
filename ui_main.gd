@@ -1,10 +1,5 @@
 extends Node
 
-const UIButtonSignals = preload("res://ui_signaly_tlacidiel.gd")
-const ReservationAssignment = preload("res://priradovanie_rezervacii.gd")
-const UIReservations = preload("res://ui_rezervacie.gd")
-const UIEmployees = preload("res://ui_zamestnanci.gd")
-const UICalendar = preload("res://ui_kalendar.gd")
 
 class CalendarCanvas:
 	extends Control
@@ -26,10 +21,6 @@ class CalendarCanvas:
 				ui.calendar_ui.draw_body(self)
 
 const SECONDS_PER_DAY = 86400
-const SLOT_MORNING = "D"
-const SLOT_AFTERNOON = "P"
-const SLOT_MORNING_KEY = "doobeda"
-const SLOT_AFTERNOON_KEY = "poobede"
 const ROOM_COLUMN_WIDTH = 72
 const DAY_WIDTH = 72
 const DAY_HALF_WIDTH = DAY_WIDTH / 2
@@ -37,7 +28,6 @@ const HEADER_HEIGHT = 36
 const ROOM_ROW_HEIGHT = 32
 const RESERVATION_VERTICAL_PADDING = 4
 const CALENDAR_FUTURE_DAYS = 270
-const RESERVATION_HISTORY_MONTHS = 3
 const INITIAL_RATING_VALUE = 1.0
 const RESERVATION_COLUMNS = 15
 const RESERVATION_COLUMN_WIDTHS = [42, 122, 150, 50, 50, 110, 110, 82, 86, 92, 86, 86, 90, 170, 86]
@@ -49,10 +39,6 @@ const GLOBAL_CONTROL_GAP = 4
 const NEXT_DAY_BUTTON_HEIGHT = GLOBAL_STATUS_HEIGHT
 const NAV_BUTTON_SIZE = Vector2(132, 72)
 const NAV_SETTINGS_BUTTON_SIZE = Vector2(72, 72)
-const EMPLOYEE_FIXED_COLUMNS = 5
-const EMPLOYEE_FIXED_WIDTHS = [88, 110, 64, 58, 34]
-const EMPLOYEE_DAY_WIDTH = 38
-const EMPLOYEE_ROW_HEIGHT = 30
 var generator
 var reservation_source
 var calendar_manager
@@ -125,6 +111,7 @@ var calendar_ui
 
 func _ready():
 	print("ui debug: start UI")
+	setup_tooltip_theme()
 	setup_helper_nodes()
 	setup_buttons()
 	setup_calendar_layout()
@@ -145,39 +132,49 @@ func _ready():
 	print("ui debug: UI pripravené")
 
 
+func setup_tooltip_theme():
+	var tooltip_theme = Theme.new()
+	var panel_style = StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.04, 0.04, 0.04, 0.96)
+	panel_style.border_color = Color(0.82, 0.76, 0.62, 1.0)
+	panel_style.set_border_width_all(1)
+	panel_style.set_corner_radius_all(4)
+	panel_style.content_margin_left = 8
+	panel_style.content_margin_right = 8
+	panel_style.content_margin_top = 6
+	panel_style.content_margin_bottom = 6
+	tooltip_theme.set_stylebox("panel", "TooltipPanel", panel_style)
+	tooltip_theme.set_color("font_color", "TooltipLabel", Color(0.98, 0.98, 0.94))
+	tooltip_theme.set_font_size("font_size", "TooltipLabel", 13)
+	var root_control = get_node_or_null("Root")
+	if root_control != null and root_control is Control:
+		root_control.theme = tooltip_theme
+
+
 func setup_helper_nodes():
 	button_signals = get_node_or_null("UiSignalyTlacidiel")
-	if button_signals == null:
-		button_signals = UIButtonSignals.new()
-		button_signals.name = "UiSignalyTlacidiel"
-		add_child(button_signals)
 	assignment_manager = get_node_or_null("PriradovanieRezervacii")
-	if assignment_manager == null:
-		assignment_manager = ReservationAssignment.new()
-		assignment_manager.name = "PriradovanieRezervacii"
-		add_child(assignment_manager)
 	reservations_ui = get_node_or_null("UiRezervacie")
-	if reservations_ui == null:
-		reservations_ui = UIReservations.new()
-		reservations_ui.name = "UiRezervacie"
-		add_child(reservations_ui)
 	employees_ui = get_node_or_null("UiZamestnanci")
-	if employees_ui == null:
-		employees_ui = UIEmployees.new()
-		employees_ui.name = "UiZamestnanci"
-		add_child(employees_ui)
 	calendar_ui = get_node_or_null("UiKalendar")
+
+	if button_signals == null:
+		push_error("ui debug: UiSignalyTlacidiel node chýba v UI scéne")
+	if assignment_manager == null:
+		push_error("ui debug: PriradovanieRezervacii node chýba v UI scéne")
+	if reservations_ui == null:
+		push_error("ui debug: UiRezervacie node chýba v UI scéne")
+	if employees_ui == null:
+		push_error("ui debug: UiZamestnanci node chýba v UI scéne")
 	if calendar_ui == null:
-		calendar_ui = UICalendar.new()
-		calendar_ui.name = "UiKalendar"
-		add_child(calendar_ui)
+		push_error("ui debug: UiKalendar node chýba v UI scéne")
+
 	if reservations_ui != null and reservations_ui.has_method("setup"):
 		reservations_ui.setup(self)
 	if employees_ui != null and employees_ui.has_method("setup"):
 		employees_ui.setup(self)
 	if calendar_ui != null and calendar_ui.has_method("setup"):
 		calendar_ui.setup(self)
-
 
 func setup_assignment_manager():
 	if assignment_manager != null and assignment_manager.has_method("setup"):
@@ -278,6 +275,8 @@ func build_next_day_summary_text(summary: Dictionary) -> String:
 	lines.append("Príchody: " + str(int(summary.get("arrivals", 0))))
 	lines.append("Nové rezervácie: " + str(int(summary.get("new_reservations", 0))))
 	lines.append("Recenzie: " + str(int(summary.get("reviews", 0))))
+	if int(summary.get("housekeeping_deferred_rooms", 0)) > 0:
+		lines.append("Neupratané izby prenesené do ďalšieho dňa: " + str(int(summary.get("housekeeping_deferred_rooms", 0))) + " (" + format_hours(float(summary.get("housekeeping_deferred_hours", 0.0))) + ")")
 	if int(summary.get("rejected_removed", 0)) > 0:
 		lines.append("Vymazané odmietnuté rezervácie: " + str(int(summary.get("rejected_removed", 0))))
 	if int(summary.get("old_removed", 0)) > 0:
@@ -859,10 +858,6 @@ func format_ui_price(value: float) -> String:
 
 func format_table_price(value: float) -> String:
 	return "%.2f €" % (round(value * 100.0) / 100.0)
-
-
-func round_money_value(value: float) -> float:
-	return round(value * 100.0) / 100.0
 
 
 func get_room_type_request_text(reservation: Dictionary) -> String:

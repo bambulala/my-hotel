@@ -2,9 +2,28 @@
 
 [ext_resource type="Script" uid="uid://i1tvhtbdya0y" path="res://ui_main.gd" id="1_b3bc3"]
 [ext_resource type="PackedScene" path="res://financie.tscn" id="2_financie"]
+[ext_resource type="Script" path="res://ui_signaly_tlacidiel.gd" id="3_ui_signaly"]
+[ext_resource type="Script" path="res://priradovanie_rezervacii.gd" id="4_priradovanie"]
+[ext_resource type="Script" path="res://ui_rezervacie.gd" id="5_ui_rezervacie"]
+[ext_resource type="Script" path="res://ui_zamestnanci.gd" id="6_ui_zamestnanci"]
+[ext_resource type="Script" path="res://ui_kalendar.gd" id="7_ui_kalendar"]
 
 [node name="UI main" type="Node" unique_id=1331840293]
 script = ExtResource("1_b3bc3")
+[node name="UiSignalyTlacidiel" type="Node" parent="."]
+script = ExtResource("3_ui_signaly")
+
+[node name="PriradovanieRezervacii" type="Node" parent="."]
+script = ExtResource("4_priradovanie")
+
+[node name="UiRezervacie" type="Node" parent="."]
+script = ExtResource("5_ui_rezervacie")
+
+[node name="UiZamestnanci" type="Node" parent="."]
+script = ExtResource("6_ui_zamestnanci")
+
+[node name="UiKalendar" type="Node" parent="."]
+script = ExtResource("7_ui_kalendar")
 
 [node name="Root" type="Control" parent="."]
 layout_mode = 3

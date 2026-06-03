@@ -187,13 +187,13 @@ func debug_generate_reservations():
 func debug_auto_assign_reservations():
 	var employees = get_node_or_null("Zamestnanci")
 	var reservation_source = get_node_or_null("Rezervacie/Zoznam rezervacii")
-	var rooms = get_node_or_null("Izby")
-	if employees != null and employees.has_method("auto_assign_reservations"):
-		var result = employees.auto_assign_reservations(reservation_source, rooms, true)
+	var assignment_manager = get_assignment_manager()
+	if assignment_manager != null and assignment_manager.has_method("auto_assign_reservations"):
+		var result = assignment_manager.auto_assign_reservations(reservation_source, employees, true)
 		refresh_ui_after_debug_action()
 		debug_message("Auto assign: " + str(int(result.get("assigned", 0))) + " hotové, " + str(int(result.get("partial", 0))) + " čiastočné, " + str(int(result.get("failed", 0))) + " bez izby.")
 	else:
-		debug_message("Zamestnanci auto assign nenájdený.")
+		debug_message("Priraďovanie rezervácií auto assign nenájdený.")
 
 
 func debug_force_random_event():
@@ -381,12 +381,30 @@ func get_rooms_manager():
 	return get_node_or_null("Izby")
 
 
+func get_assignment_manager():
+	var ui = get_ui_manager()
+	if ui != null and "assignment_manager" in ui:
+		return ui.assignment_manager
+	return get_node_or_null("UI/PriradovanieRezervacii")
+
+
 func get_ratings_manager():
 	return get_node_or_null("Hodnotenia")
 
 
 func get_advertisement_manager():
 	return get_node_or_null("Reklama")
+
+
+func get_employees_manager():
+	return get_node_or_null("Zamestnanci")
+
+
+func sync_employees_reservations():
+	var employees = get_employees_manager()
+	var reservation_source = get_reservation_source()
+	if employees != null and employees.has_method("set_reservations") and reservation_source != null and "all_reservations" in reservation_source:
+		employees.set_reservations(reservation_source.all_reservations)
 
 
 func setup_generator_synchronization():
@@ -477,13 +495,27 @@ func has_unresolved_reservations() -> bool:
 	return false
 
 
+func get_next_day_blocking_messages() -> Array:
+	sync_employees_reservations()
+	var messages = []
+	if has_unresolved_reservations():
+		messages.append("Niektoré nové rezervácie ešte nemajú priradenú izbu alebo nie sú odmietnuté.")
+	var employees = get_employees_manager()
+	if employees != null and employees.has_method("get_uncovered_workload_messages_for_date"):
+		var target_date = Datum.get_timestamp() + 86400
+		var employee_messages = employees.get_uncovered_workload_messages_for_date(target_date)
+		if employee_messages is Array and not employee_messages.is_empty():
+			messages.append("Nie sú pokryté zmeny na ďalší deň:")
+			for message in employee_messages:
+				messages.append("- " + str(message))
+	return messages
+
+
 func is_assignment_complete(reservation: Dictionary) -> bool:
-	var rooms = get_rooms_manager()
-	if rooms != null and rooms.has_method("is_assignment_complete"):
-		return bool(rooms.is_assignment_complete(reservation))
+	var assignment_manager = get_assignment_manager()
+	if assignment_manager != null and assignment_manager.has_method("is_assignment_complete"):
+		return bool(assignment_manager.is_assignment_complete(reservation))
 	return reservation.get("assigned_rooms", []).size() > 0
-
-
 func remove_rejected_reservations() -> int:
 	var reservation_source = get_reservation_source()
 	if reservation_source != null and reservation_source.has_method("remove_rejected_reservations"):
@@ -513,6 +545,13 @@ func process_arrivals_for_date(date: int) -> int:
 	if reservation_source != null and reservation_source.has_method("process_arrivals_for_date"):
 		return int(reservation_source.process_arrivals_for_date(date, Callable(self, "is_assignment_complete")))
 	return 0
+
+
+func process_housekeeping_for_date(date: int) -> Dictionary:
+	var employees = get_employees_manager()
+	if employees != null and employees.has_method("process_housekeeping_day"):
+		return employees.process_housekeeping_day(date)
+	return {"deferred_rooms": 0, "deferred_hours": 0.0, "rooms": []}
 
 
 func process_departures_for_date(date: int) -> Dictionary:
@@ -547,16 +586,14 @@ func maybe_create_guest_review(reservation: Dictionary) -> bool:
 	var ratings = get_ratings_manager()
 	if ratings == null or not ratings.has_method("maybe_create_guest_review"):
 		return false
-	var rooms = get_rooms_manager()
+	var assignment_manager = get_assignment_manager()
 	var has_requirements = reservation.get("requirements", []).size() > 0
-	if rooms != null and rooms.has_method("has_specific_room_type_request"):
-		has_requirements = has_requirements or bool(rooms.has_specific_room_type_request(reservation))
+	if assignment_manager != null and assignment_manager.has_method("has_specific_room_type_request"):
+		has_requirements = has_requirements or bool(assignment_manager.has_specific_room_type_request(reservation))
 	var requirements_fulfilled = true
-	if has_requirements and rooms != null and rooms.has_method("reservation_requirements_fulfilled"):
-		requirements_fulfilled = bool(rooms.reservation_requirements_fulfilled(reservation))
+	if has_requirements and assignment_manager != null and assignment_manager.has_method("reservation_requirements_fulfilled"):
+		requirements_fulfilled = bool(assignment_manager.reservation_requirements_fulfilled(reservation))
 	return bool(ratings.maybe_create_guest_review(reservation, has_requirements, requirements_fulfilled))
-
-
 func recalculate_average_hotel_rating() -> float:
 	var ratings = get_ratings_manager()
 	var reservation_source = get_reservation_source()
@@ -649,7 +686,9 @@ func calculate_reservation_demand_percent(price_multiplier: float, rating: float
 		return 0.23
 	if value <= 40.0:
 		return 0.16
-	return 0.10
+	if value <= 60.0:
+		return 0.05
+	return 0.0
 
 
 func get_rating_demand_index(rating: float) -> int:
@@ -693,8 +732,9 @@ func process_next_day(ui):
 	if finance != null and finance.has_method("should_game_over_before_next_day") and bool(finance.should_game_over_before_next_day()):
 		game_over_requested.emit("Hotel je v minuse a dalsi den uz nevie pokracovat.")
 		return
-	if has_unresolved_reservations():
-		next_day_blocked.emit("Niektore nove rezervacie este nemaju priradenu izbu alebo nie su odmietnute.")
+	var blocking_messages = get_next_day_blocking_messages()
+	if not blocking_messages.is_empty():
+		next_day_blocked.emit("\n".join(blocking_messages))
 		return
 
 	var removed_count = remove_rejected_reservations()
@@ -706,6 +746,11 @@ func process_next_day(ui):
 	var new_date = Datum.get_timestamp()
 	print("hotel manager debug: dalsi den ", old_date, " -> ", new_date)
 
+	sync_employees_reservations()
+	var employees_for_day = get_employees_manager()
+	if employees_for_day != null and employees_for_day.has_method("evaluate_all_employee_daily_satisfaction_for_day"):
+		employees_for_day.evaluate_all_employee_daily_satisfaction_for_day(new_date)
+	var housekeeping_summary = process_housekeeping_for_date(new_date)
 	var departure_summary = process_departures_for_date(new_date)
 	var arrivals = process_arrivals_for_date(new_date)
 	update_reservation_day_statuses(new_date)
@@ -715,6 +760,9 @@ func process_next_day(ui):
 	var month_closed = false
 	if is_first_day_timestamp(new_date):
 		month_closed = true
+		var employees = get_employees_manager()
+		if employees != null and employees.has_method("close_previous_month"):
+			employees.close_previous_month(new_date)
 		if finance != null and finance.has_method("seal_previous_month"):
 			finance.seal_previous_month(new_date)
 		old_removed_count = remove_old_checked_out_reservations(new_date)
@@ -722,6 +770,9 @@ func process_next_day(ui):
 			print("hotel manager debug: zmazane stare odidene rezervacie: ", old_removed_count)
 
 	var generated_count = generate_reservations_for_new_day()
+	var employees_for_snapshot = get_employees_manager()
+	if employees_for_snapshot != null and employees_for_snapshot.has_method("snapshot_current_month_salary_estimate"):
+		employees_for_snapshot.snapshot_current_month_salary_estimate()
 	refresh_finances_after_day_change()
 	var reservation_source = get_reservation_source()
 	if reservation_source != null and reservation_source.has_method("print_reservation_list"):
@@ -745,6 +796,8 @@ func process_next_day(ui):
 		"rejected_removed": removed_count,
 		"old_removed": old_removed_count,
 		"month_closed": month_closed,
+		"housekeeping_deferred_rooms": int(housekeeping_summary.get("deferred_rooms", 0)),
+		"housekeeping_deferred_hours": float(housekeeping_summary.get("deferred_hours", 0.0)),
 		"events": []
 	}
 	if finance != null and finance.has_method("check_bankruptcy_after_day"):

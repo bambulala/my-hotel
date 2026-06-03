@@ -101,11 +101,25 @@ func draw_rooms(canvas: Control):
 	for i in range(ui.calendar_rooms.size()):
 		var y = i * ui.ROOM_ROW_HEIGHT
 		var rect = Rect2(0, y, ui.ROOM_COLUMN_WIDTH, ui.ROOM_ROW_HEIGHT)
-		canvas.draw_rect(rect, Color.WHITE, true)
+		canvas.draw_rect(rect, get_room_header_background(ui.calendar_rooms[i]), true)
 		canvas.draw_line(Vector2(0, y), Vector2(ui.ROOM_COLUMN_WIDTH, y), Color(0.35, 0.35, 0.35), 1.0)
 		canvas.draw_line(Vector2(0, y + ui.ROOM_ROW_HEIGHT), Vector2(ui.ROOM_COLUMN_WIDTH, y + ui.ROOM_ROW_HEIGHT), Color(0.35, 0.35, 0.35), 1.0)
 		canvas.draw_line(Vector2(ui.ROOM_COLUMN_WIDTH - 1, y), Vector2(ui.ROOM_COLUMN_WIDTH - 1, y + ui.ROOM_ROW_HEIGHT), Color.BLACK, 3.0)
 		draw_text_in_rect(canvas, font, str(ui.calendar_rooms[i]["number"]), rect, HORIZONTAL_ALIGNMENT_CENTER, 13, Color.BLACK)
+
+
+func get_room_header_background(room: Dictionary) -> Color:
+	if is_dirty_housekeeping_room(int(room.get("number", 0))):
+		return Color(1.0, 0.94, 0.58)
+	return Color.WHITE
+
+
+func is_dirty_housekeeping_room(room_number: int) -> bool:
+	if ui == null or not ("employees_manager" in ui) or ui.employees_manager == null:
+		return false
+	if ui.employees_manager.has_method("get_dirty_room_numbers"):
+		return ui.employees_manager.get_dirty_room_numbers().has(room_number)
+	return false
 
 
 func draw_body(canvas: Control):
@@ -319,10 +333,14 @@ func format_bathroom(value: String) -> String:
 
 
 func get_day_background(day: Dictionary) -> Color:
-	if bool(day.get("is_holiday", day.get("holiday", false))):
-		return Color(0.88, 0.80, 1.0)
-	if int(day.get("timestamp", 0)) == Datum.get_timestamp():
+	var holiday = bool(day.get("is_holiday", day.get("holiday", false)))
+	var today = int(day.get("timestamp", 0)) == Datum.get_timestamp()
+	if today and holiday:
+		return Color(0.66, 0.70, 1.0)
+	if today:
 		return Color(0.78, 0.90, 1.0)
+	if holiday:
+		return Color(0.88, 0.80, 1.0)
 	if int(day.get("weekday_num", day.get("weekday", -1))) == Time.WEEKDAY_SUNDAY:
 		return Color(1.0, 0.88, 0.88)
 	return Color.WHITE
