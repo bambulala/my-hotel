@@ -1,11 +1,7 @@
 {
- "default_category": "standard",
- "default_level": 1,
- "specific_request_chance": 0.1,
+ "specific_request_chance": 0.85,
  "request_kind_distribution": [
-  { "kind": "type", "chance": 0.8 },
-  { "kind": "standard", "chance": 0.1 },
-  { "kind": "level", "chance": 0.05 },
+  { "kind": "type", "chance": 0.80 },
   { "kind": "room", "chance": 0.05 }
  ],
  "room_type_labels": {
@@ -15,11 +11,6 @@
   "suite": "suite",
   "apartment": "apt."
  },
- "category_distribution": [
-  { "category": "standard", "chance": 1.0 },
-  { "category": "superior", "chance": 0.0 },
-  { "category": "deluxe", "chance": 0.0 }
- ],
  "available_room_offers": [
   { "type": "single", "category": "standard", "level": 1, "capacity": 1, "base_price_per_night": 3.0, "unlocked": true },
   { "type": "single", "category": "superior", "level": 1, "capacity": 1, "base_price_per_night": 10.0, "unlocked": false },
@@ -37,33 +28,99 @@
   {
    "guest_count": 1,
    "options": [
-	{ "rooms": [ { "type": "single", "count": 1 } ], "chance": 0.99 },
-	{ "rooms": [ { "type": "double", "count": 1 } ], "chance": 0.01 }
+	{ "rooms": [ { "type": "single", "count": 1 } ], "chance": 0.75 },
+	{ "rooms": [ { "type": "double", "count": 1 } ], "chance": 0.25 }
    ]
   },
   {
    "guest_count": 2,
    "options": [
-	{ "rooms": [ { "type": "double", "count": 1 } ], "chance": 0.97 },
-	{ "rooms": [ { "type": "suite", "count": 1 } ], "chance": 0.02 },
-	{ "rooms": [ { "type": "apartment", "count": 1 } ], "chance": 0.01 }
+	{ "rooms": [ { "type": "double", "count": 1 } ], "chance": 0.94 },
+	{ "rooms": [ { "type": "single", "count": 2 } ], "chance": 0.001 },
+	{ "rooms": [ { "type": "suite", "count": 1 } ], "chance": 0.03 },
+	{ "rooms": [ { "type": "apartment", "count": 1 } ], "chance": 0.029 }
    ]
   },
   {
    "guest_count": 3,
    "options": [
-	{ "rooms": [ { "type": "triple", "count": 1 } ], "chance": 0.80 },
-	{ "rooms": [ { "type": "suite", "count": 1 } ], "chance": 0.10 },
-	{ "rooms": [ { "type": "apartment", "count": 1 } ], "chance": 0.06 },
-	{ "rooms": [ { "type": "single", "count": 1 }, { "type": "double", "count": 1 } ], "chance": 0.03 },
-	{ "rooms": [ { "type": "double", "count": 2 } ], "chance": 0.01 }
+	{ "rooms": [ { "type": "single", "count": 1 }, { "type": "double", "count": 1 } ], "chance": 0.10 },
+	{ "rooms": [ { "type": "triple", "count": 1 } ], "chance": 0.25 },
+	{ "rooms": [ { "type": "suite", "count": 1 } ], "chance": 0.45 },
+	{ "rooms": [ { "type": "apartment", "count": 1 } ], "chance": 0.20 }
    ]
   },
   {
    "guest_count": 4,
    "options": [
-	{ "rooms": [ { "type": "double", "count": 2 } ], "chance": 0.75 },
-	{ "rooms": [ { "type": "apartment", "count": 1 } ], "chance": 0.25 }
+	{ "rooms": [ { "type": "double", "count": 2 } ], "chance": 0.42 },
+	{ "rooms": [ { "type": "single", "count": 1 }, { "type": "triple", "count": 1 } ], "chance": 0.03 },
+	{ "rooms": [ { "type": "apartment", "count": 1 } ], "chance": 0.55 }
+   ]
+  },
+  {
+   "guest_count": 5,
+   "options": [
+	{ "rooms": [ { "type": "double", "count": 2 }, { "type": "single", "count": 1 } ], "chance": 0.20 },
+	{ "rooms": [ { "type": "double", "count": 1 }, { "type": "triple", "count": 1 } ], "chance": 0.36 },
+	{ "rooms": [ { "type": "suite", "count": 1 }, { "type": "double", "count": 1 } ], "chance": 0.39 },
+	{ "rooms": [ { "type": "apartment", "count": 1 }, { "type": "single", "count": 1 } ], "chance": 0.05 }
+   ]
+  },
+  {
+   "guest_count": 6,
+   "options": [
+	{ "rooms": [ { "type": "double", "count": 3 } ], "chance": 0.35 },
+	{ "rooms": [ { "type": "triple", "count": 2 } ], "chance": 0.03 },
+	{ "rooms": [ { "type": "triple", "count": 1 }, { "type": "suite", "count": 1 } ], "chance": 0.22 },
+	{ "rooms": [ { "type": "double", "count": 1 }, { "type": "apartment", "count": 1 } ], "chance": 0.40 }
+   ]
+  },
+  {
+   "guest_count": 7,
+   "options": [
+	{ "rooms": [ { "type": "double", "count": 3 }, { "type": "single", "count": 1 } ], "chance": 0.05 },
+	{ "rooms": [ { "type": "suite", "count": 1 }, { "type": "apartment", "count": 1 } ], "chance": 0.35 },
+	{ "rooms": [ { "type": "double", "count": 2 }, { "type": "triple", "count": 1 } ], "chance": 0.30 },
+	{ "rooms": [ { "type": "triple", "count": 1 }, { "type": "apartment", "count": 1 } ], "chance": 0.30 }
+   ]
+  },
+  {
+   "guest_count": 8,
+   "options": [
+	{ "rooms": [ { "type": "double", "count": 4 } ], "chance": 0.70 },
+	{ "rooms": [ { "type": "apartment", "count": 2 } ], "chance": 0.05 },
+	{ "rooms": [ { "type": "double", "count": 1 }, { "type": "suite", "count": 1 }, { "type": "triple", "count": 1 } ], "chance": 0.25 }
+   ]
+  },
+  {
+   "guest_count": 9,
+   "options": [
+	{ "rooms": [ { "type": "double", "count": 4 }, { "type": "single", "count": 1 } ], "chance": 0.20 },
+	{ "rooms": [ { "type": "double", "count": 3 }, { "type": "triple", "count": 1 } ], "chance": 0.40 },
+	{ "rooms": [ { "type": "double", "count": 3 }, { "type": "suite", "count": 1 } ], "chance": 0.40 }
+   ]
+  },
+  {
+   "guest_count": 10,
+   "options": [
+	{ "rooms": [ { "type": "double", "count": 5 } ], "chance": 0.55 },
+	{ "rooms": [ { "type": "double", "count": 3 }, { "type": "apartment", "count": 1 } ], "chance": 0.45 }
+   ]
+  },
+  {
+   "guest_count": 11,
+   "options": [
+	{ "rooms": [ { "type": "double", "count": 5 }, { "type": "single", "count": 1 } ], "chance": 0.15 },
+	{ "rooms": [ { "type": "double", "count": 4 }, { "type": "triple", "count": 1 } ], "chance": 0.40 },
+	{ "rooms": [ { "type": "double", "count": 4 }, { "type": "suite", "count": 1 } ], "chance": 0.45 }
+   ]
+  },
+  {
+   "guest_count": 12,
+   "options": [
+	{ "rooms": [ { "type": "double", "count": 6 } ], "chance": 0.60 },
+	{ "rooms": [ { "type": "double", "count": 4 }, { "type": "apartment", "count": 1 } ], "chance": 0.40 }
    ]
   }
  ],

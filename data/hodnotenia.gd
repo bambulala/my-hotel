@@ -29,7 +29,7 @@ func load_review_settings():
 	review_rating_shift = float(review_settings.get("upgrade_rating_shift", 0.0))
 
 
-func maybe_create_guest_review(reservation: Dictionary, has_requirements: bool, requirements_fulfilled: bool) -> bool:
+func maybe_create_guest_review(reservation: Dictionary, has_requirements: bool, requirements_fulfilled: bool, extra_rating_bonus = 0.0) -> bool:
 	if reservation.has("review"):
 		return bool(reservation.get("review", {}).get("left", false))
 	if randf() > get_review_chance():
@@ -39,7 +39,7 @@ func maybe_create_guest_review(reservation: Dictionary, has_requirements: bool, 
 			"requirements_fulfilled": requirements_fulfilled
 		}
 		return false
-	var rating = generate_guest_review_rating(has_requirements, requirements_fulfilled)
+	var rating = generate_guest_review_rating(has_requirements, requirements_fulfilled, float(extra_rating_bonus))
 	reservation["review"] = {
 		"left": true,
 		"rating": rating,
@@ -77,7 +77,7 @@ func deactivate_initial_rating():
 
 
 func get_average_hotel_rating() -> float:
-	return average_hotel_rating
+	return clamp(average_hotel_rating, 1.0, 5.0)
 
 
 func get_review_group_name(has_requirements: bool, requirements_fulfilled: bool) -> String:
@@ -86,9 +86,9 @@ func get_review_group_name(has_requirements: bool, requirements_fulfilled: bool)
 	return "poziadavky splnene" if requirements_fulfilled else "poziadavky nesplnene"
 
 
-func generate_guest_review_rating(has_requirements: bool, requirements_fulfilled: bool) -> float:
+func generate_guest_review_rating(has_requirements: bool, requirements_fulfilled: bool, extra_rating_bonus = 0.0) -> float:
 	if has_requirements and not requirements_fulfilled:
-		return get_fixed_review_rating("unfulfilled_requirements", 1.0)
+		return get_fixed_review_rating("unfulfilled_requirements", 1.0, float(extra_rating_bonus))
 	var group_key = "fulfilled_requirements" if has_requirements else "no_requirements"
 	var group = get_review_group_settings(group_key)
 	var options = group.get("ratings", [])
@@ -98,7 +98,7 @@ func generate_guest_review_rating(has_requirements: bool, requirements_fulfilled
 	var sigma = max(float(group.get("sigma", 1.0)), 0.01)
 	var weights = build_gaussian_weights(options, center, sigma)
 	var base_rating = weighted_pick_rating(options, weights)
-	return round_rating_to_half(clamp(base_rating + review_rating_shift, 1.0, 5.0))
+	return round_rating_to_half(clamp(base_rating + review_rating_shift + float(extra_rating_bonus), 1.0, 5.0))
 
 
 func get_review_chance() -> float:
@@ -113,9 +113,9 @@ func get_review_group_settings(group_key: String) -> Dictionary:
 	return {}
 
 
-func get_fixed_review_rating(group_key: String, fallback: float) -> float:
+func get_fixed_review_rating(group_key: String, fallback: float, extra_rating_bonus = 0.0) -> float:
 	var group = get_review_group_settings(group_key)
-	return round_rating_to_half(clamp(float(group.get("fixed_rating", fallback)) + review_rating_shift, 1.0, 5.0))
+	return round_rating_to_half(clamp(float(group.get("fixed_rating", fallback)) + review_rating_shift + float(extra_rating_bonus), 1.0, 5.0))
 
 
 func build_gaussian_weights(options: Array, center: float, sigma: float) -> Array:
@@ -146,7 +146,7 @@ func round_rating_to_half(value: float) -> float:
 
 
 func round_rating_to_cents(value: float) -> float:
-	return round(value * 100.0) / 100.0
+	return clamp(round(value * 100.0) / 100.0, 1.0, 5.0)
 
 
 func format_rating_value(value: float) -> String:

@@ -7,7 +7,12 @@ var pending_brigadier_shift = {}
 var variable_shift_popup: PopupPanel
 var pending_variable_shift = {}
 var employee_detail_popup: PopupPanel
+var employee_bonus_popup: PopupPanel
+var hire_employee_popup: PopupPanel
+var department_upgrade_popup: PopupPanel
+var department_actions_row: HBoxContainer
 var department_buy_button: Button
+var department_hire_button: Button
 
 const SECONDS_PER_DAY = 86400
 const EMPLOYEE_DETAIL_POPUP_SIZE = Vector2i(388, 238)
@@ -23,6 +28,9 @@ const SECTION_BUTTON_LOCKED = Color(0.07, 0.08, 0.08)
 const SECTION_BUTTON_BORDER = Color(0.10, 0.78, 0.42)
 const SECTION_BUTTON_ACTIVE_BORDER = Color(0.25, 1.0, 0.58)
 const SECTION_BUTTON_LOCKED_BORDER = Color(0.35, 0.35, 0.35)
+const WORKLOAD_OK_COLOR = Color(0.78, 1.0, 0.72)
+const CENTER_POPUP_MIN_SIZE = Vector2i(520, 320)
+const CENTER_POPUP_MAX_SIZE = Vector2i(720, 520)
 const HALF_DAY_SECTIONS = ["Recepcia", "Reštaurácia a bar"]
 const HALF_DAY_SLOTS = ["am", "pm"]
 const NIGHT_SHIFT_SLOT = "night"
@@ -130,8 +138,8 @@ func setup_layout():
 	ui.employees_schedule_scroll = ui.employees_days_scroll
 	ui.employees_schedule_grid = ui.employees_days_grid
 	ui.employees_screen.move_child(section_scroll, ui.employees_screen.get_child_count() - 1)
-	if department_buy_button != null:
-		ui.employees_screen.move_child(department_buy_button, max(section_scroll.get_index() - 1, 0))
+	if department_actions_row != null:
+		ui.employees_screen.move_child(department_actions_row, max(section_scroll.get_index() - 1, 0))
 	connect_scroll_sync()
 	populate_section_buttons()
 	refresh_department_buy_button()
@@ -213,7 +221,9 @@ func get_section_title(section: String) -> String:
 
 
 func is_section_unlocked(section: String) -> bool:
-	return true
+	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("is_department_unlocked"):
+		return bool(ui.departments_manager.is_department_unlocked(section))
+	return section in ["Housekeeping", "Prevádzka a údržba"]
 
 
 func apply_section_button_style(button: Button, section: String):
@@ -263,11 +273,24 @@ func make_section_buy_style(bg: Color, border: Color) -> StyleBoxFlat:
 
 
 func setup_department_buy_button():
-	department_buy_button = ui.employees_screen.get_node_or_null("DepartmentBuyButton")
+	department_actions_row = ui.employees_screen.get_node_or_null("DepartmentActionsRow")
+	if department_actions_row == null:
+		department_actions_row = HBoxContainer.new()
+		department_actions_row.name = "DepartmentActionsRow"
+		department_actions_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		department_actions_row.size_flags_vertical = Control.SIZE_SHRINK_END
+		department_actions_row.add_theme_constant_override("separation", 8)
+		ui.employees_screen.add_child(department_actions_row)
+
+	department_buy_button = department_actions_row.get_node_or_null("DepartmentBuyButton")
 	if department_buy_button == null:
 		department_buy_button = Button.new()
 		department_buy_button.name = "DepartmentBuyButton"
-		ui.employees_screen.add_child(department_buy_button)
+		var legacy_buy = ui.employees_screen.get_node_or_null("DepartmentBuyButton")
+		if legacy_buy != null:
+			ui.employees_screen.remove_child(legacy_buy)
+			department_buy_button = legacy_buy
+		department_actions_row.add_child(department_buy_button)
 	department_buy_button.custom_minimum_size = Vector2(210, 34)
 	department_buy_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	department_buy_button.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -280,6 +303,24 @@ func setup_department_buy_button():
 	var buy_callable = Callable(self, "_on_department_buy_pressed")
 	if not department_buy_button.pressed.is_connected(buy_callable):
 		department_buy_button.pressed.connect(buy_callable)
+
+	department_hire_button = department_actions_row.get_node_or_null("DepartmentHireButton")
+	if department_hire_button == null:
+		department_hire_button = Button.new()
+		department_hire_button.name = "DepartmentHireButton"
+		department_actions_row.add_child(department_hire_button)
+	department_hire_button.custom_minimum_size = Vector2(180, 34)
+	department_hire_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	department_hire_button.size_flags_vertical = Control.SIZE_SHRINK_END
+	department_hire_button.add_theme_font_size_override("font_size", 13)
+	department_hire_button.add_theme_color_override("font_color", Color.WHITE)
+	department_hire_button.add_theme_stylebox_override("normal", make_section_buy_style(Color(0.12, 0.26, 0.32), Color(0.24, 0.70, 0.78)))
+	department_hire_button.add_theme_stylebox_override("hover", make_section_buy_style(Color(0.16, 0.34, 0.42), Color(0.35, 0.88, 0.92)))
+	department_hire_button.add_theme_stylebox_override("pressed", make_section_buy_style(Color(0.08, 0.20, 0.26), Color(0.35, 0.88, 0.92)))
+	department_hire_button.add_theme_stylebox_override("disabled", make_section_buy_style(Color(0.12, 0.12, 0.12), SECTION_BUTTON_LOCKED_BORDER))
+	var hire_callable = Callable(self, "_on_department_hire_pressed")
+	if not department_hire_button.pressed.is_connected(hire_callable):
+		department_hire_button.pressed.connect(hire_callable)
 	refresh_department_buy_button()
 
 
@@ -289,10 +330,225 @@ func refresh_department_buy_button():
 	department_buy_button.text = "KÚPIŤ VYLEPŠENIA"
 	department_buy_button.tooltip_text = "Vylepšenia oddelenia: " + active_section
 	department_buy_button.disabled = not is_section_unlocked(active_section)
+	if department_hire_button != null:
+		department_hire_button.text = "NOVÝ ZAMESTNANEC"
+		department_hire_button.tooltip_text = "Prijať zamestnanca do oddelenia: " + active_section
+		department_hire_button.disabled = not is_section_unlocked(active_section)
 
 
 func _on_department_buy_pressed():
-	print("ui oddelenia debug: nákup vylepšení pripravený pre oddelenie: ", active_section)
+	show_department_upgrade_popup()
+
+
+func show_department_upgrade_popup():
+	hide_department_upgrade_popup()
+	department_upgrade_popup = PopupPanel.new()
+	department_upgrade_popup.name = "DepartmentUpgradePopup"
+	department_upgrade_popup.unresizable = true
+	department_upgrade_popup.add_theme_stylebox_override("panel", make_center_popup_style(SECTION_BUTTON_BORDER))
+	ui.employees_screen.add_child(department_upgrade_popup)
+
+	var content = VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	department_upgrade_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Vylepšenia: " + active_section
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(scroll)
+
+	var list = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+
+	var options = get_department_upgrade_options(active_section)
+	if options.is_empty():
+		var empty = Label.new()
+		empty.text = "Žiadne dostupné vylepšenia."
+		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty.add_theme_color_override("font_color", Color(0.9, 0.9, 0.86))
+		list.add_child(empty)
+	else:
+		for option in options:
+			list.add_child(create_department_upgrade_button(option))
+
+	content.add_child(create_center_popup_ok_button(Callable(self, "hide_department_upgrade_popup")))
+	department_upgrade_popup.popup_centered(get_center_popup_size())
+
+
+func hide_department_upgrade_popup():
+	if department_upgrade_popup != null:
+		department_upgrade_popup.queue_free()
+		department_upgrade_popup = null
+
+
+func get_department_upgrade_options(section: String) -> Array:
+	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_department_upgrade_options"):
+		return ui.departments_manager.get_department_upgrade_options(section)
+	return []
+
+
+func create_department_upgrade_button(option: Dictionary) -> Button:
+	var button = Button.new()
+	var price = float(option.get("price", 0.0))
+	button.text = str(option.get("title", "")).to_upper()
+	if price > 0.0 and "finance_content" in ui and ui.finance_content != null and ui.finance_content.has_method("format_money"):
+		button.text += " - " + ui.finance_content.format_money(price)
+	button.custom_minimum_size = Vector2(0, 34)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 12)
+	ui.apply_button_style(button, Color(0.18, 0.18, 0.18), 4)
+	button.disabled = bool(option.get("maxed", false)) or not can_afford_department_upgrade(price)
+	button.pressed.connect(Callable(self, "_on_department_upgrade_selected").bind(str(option.get("id", ""))))
+	return button
+
+
+func can_afford_department_upgrade(price: float) -> bool:
+	if price <= 0.0:
+		return true
+	if not ("finance_content" in ui) or ui.finance_content == null:
+		return false
+	if "current_balance" in ui.finance_content:
+		return float(ui.finance_content.current_balance) >= price
+	return true
+
+
+func _on_department_upgrade_selected(upgrade_id: String):
+	if not ("departments_manager" in ui) or ui.departments_manager == null or not ui.departments_manager.has_method("buy_department_upgrade"):
+		return
+	var finance = ui.finance_content if "finance_content" in ui else null
+	var result = ui.departments_manager.buy_department_upgrade(active_section, upgrade_id, finance)
+	if not bool(result.get("ok", false)):
+		push_warning(str(result.get("message", "Vylepšenie sa nepodarilo kúpiť.")))
+		return
+	hide_department_upgrade_popup()
+	if "hotel_manager" in ui and ui.hotel_manager != null and ui.hotel_manager.has_method("sync_generator_context"):
+		ui.hotel_manager.sync_generator_context()
+	if finance != null and finance.has_method("refresh_finances"):
+		finance.refresh_finances()
+	show_department_upgrade_popup()
+
+
+func _on_department_hire_pressed():
+	show_hire_employee_popup()
+
+
+func show_hire_employee_popup():
+	hide_hire_employee_popup()
+	hire_employee_popup = PopupPanel.new()
+	hire_employee_popup.name = "HireEmployeePopup"
+	hire_employee_popup.unresizable = true
+	hire_employee_popup.add_theme_stylebox_override("panel", make_center_popup_style(SECTION_BUTTON_BORDER))
+	ui.employees_screen.add_child(hire_employee_popup)
+
+	var content = VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	hire_employee_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Nový zamestnanec: " + active_section
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(scroll)
+
+	var list = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+
+	var positions = get_hireable_positions(active_section)
+	if positions.is_empty():
+		var empty = Label.new()
+		empty.text = "Žiadne dostupné pozície."
+		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty.add_theme_color_override("font_color", Color(0.9, 0.9, 0.86))
+		list.add_child(empty)
+	else:
+		for position in positions:
+			var button = Button.new()
+			var hire_cost = get_employee_hire_cost(str(position))
+			button.text = "%s - %s" % [get_position_display_name(str(position)).to_upper(), format_finance_money(hire_cost)]
+			button.custom_minimum_size = Vector2(0, 34)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.add_theme_font_size_override("font_size", 12)
+			ui.apply_button_style(button, Color(0.18, 0.18, 0.18), 4)
+			button.disabled = not can_afford(hire_cost)
+			button.pressed.connect(Callable(self, "_on_hire_position_selected").bind(str(position)))
+			list.add_child(button)
+
+	content.add_child(create_center_popup_ok_button(Callable(self, "hide_hire_employee_popup")))
+	hire_employee_popup.popup_centered(get_center_popup_size())
+
+
+func hide_hire_employee_popup():
+	if hire_employee_popup != null:
+		hire_employee_popup.queue_free()
+		hire_employee_popup = null
+
+
+func _on_hire_position_selected(position: String):
+	if ui.employees_manager == null or not ui.employees_manager.has_method("hire_employee"):
+		return
+	var finance = ui.finance_content if "finance_content" in ui else null
+	var result = ui.employees_manager.hire_employee(active_section, position, finance)
+	if not bool(result.get("ok", false)):
+		push_warning(str(result.get("message", "Zamestnanca sa nepodarilo prijať.")))
+		return
+	hide_hire_employee_popup()
+	if finance != null and finance.has_method("refresh_finances"):
+		finance.refresh_finances()
+	call_deferred("_refresh_section")
+
+
+func get_hireable_positions(section: String) -> Array:
+	if ui.employees_manager != null and ui.employees_manager.has_method("get_hireable_positions"):
+		return ui.employees_manager.get_hireable_positions(section)
+	return []
+
+
+func get_employee_hire_cost(position: String) -> float:
+	if ui.employees_manager != null and ui.employees_manager.has_method("get_employee_hire_cost"):
+		return float(ui.employees_manager.get_employee_hire_cost(position, -1, active_section))
+	return 10.0
+
+
+func format_finance_money(value: float) -> String:
+	if "finance_content" in ui and ui.finance_content != null and ui.finance_content.has_method("format_money"):
+		return ui.finance_content.format_money(value)
+	return "%.2f €" % value
+
+
+func can_afford(price: float) -> bool:
+	if price <= 0.0:
+		return true
+	if not ("finance_content" in ui) or ui.finance_content == null:
+		return false
+	if "current_balance" in ui.finance_content:
+		return float(ui.finance_content.current_balance) >= price
+	return true
+
 
 func get_fixed_width() -> float:
 	var total = 0.0
@@ -316,6 +572,8 @@ func _sync_fixed_scroll(value: float):
 
 
 func _on_section_selected(section: String):
+	hide_department_upgrade_popup()
+	hide_hire_employee_popup()
 	active_section = section
 	ui.active_employee_section = section
 	call_deferred("_refresh_section")
@@ -502,14 +760,22 @@ func add_workload_row(days: Array, label_text: String, mode = "day", row_kind = 
 		var status = {"text": "", "remaining": 0.0, "covered": true, "needed": 0.0, "scheduled": 0.0}
 		if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_section_workload_status"):
 			status = ui.departments_manager.get_section_workload_status(active_section, int(day["timestamp"]))
+		status = get_status_for_workload_row(status, str(row_kind))
 		var text = str(status.get("text", ""))
-		var color = status.get("color", get_day_color(day)) if text != "" else get_day_color(day)
+		var color = get_workload_cell_color(day, status, text, str(row_kind))
 		var tooltip = str(status.get("tooltip", ""))
 		if mode == "half":
 			add_split_workload_day_cell(day, status, str(row_kind))
 		else:
 			var label = ui.add_grid_label(ui.employees_days_grid, text, Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT), color, is_month_start(day), false, tooltip, false, 11)
 			apply_workload_text_color(label, status, str(row_kind), text)
+
+
+func get_status_for_workload_row(status: Dictionary, row_kind: String) -> Dictionary:
+	var rows = status.get("rows", {})
+	if rows is Dictionary and rows.has(row_kind) and rows[row_kind] is Dictionary:
+		return rows[row_kind]
+	return status
 
 
 func add_split_workload_day_cell(day: Dictionary, status: Dictionary, row_kind = "default"):
@@ -523,26 +789,29 @@ func add_split_workload_day_cell(day: Dictionary, status: Dictionary, row_kind =
 	var text_key = "hours_text" if str(row_kind) == "hours" else "flow_text" if str(row_kind) == "flow" else "text"
 	var am_text = str(am.get(text_key, am.get("text", str(status.get("text", "")))))
 	var pm_text = str(pm.get(text_key, pm.get("text", str(status.get("text", "")))))
-	var fallback_color = status.get("color", get_day_color(day)) if str(status.get("text", "")) != "" else get_day_color(day)
 	var am_color = get_day_color(day)
 	var pm_color = get_day_color(day)
 	if str(row_kind) != "flow":
-		am_color = am.get("color", fallback_color) if am_text != "" else get_day_color(day)
-		pm_color = pm.get("color", fallback_color) if pm_text != "" else get_day_color(day)
+		am_color = get_workload_cell_color(day, am, am_text, str(row_kind))
+		pm_color = get_workload_cell_color(day, pm, pm_text, str(row_kind))
 	var am_label = ui.add_grid_label(cell, am_text, Vector2(HALF_DAY_WIDTH, EMPLOYEE_ROW_HEIGHT), am_color, is_month_start(day), false, "", false, 11)
 	var pm_label = ui.add_grid_label(cell, pm_text, Vector2(HALF_DAY_WIDTH, EMPLOYEE_ROW_HEIGHT), pm_color, false, false, "", false, 11)
 	apply_workload_text_color(am_label, am, str(row_kind), am_text)
 	apply_workload_text_color(pm_label, pm, str(row_kind), pm_text)
 
 
-func apply_workload_text_color(label: Label, status: Dictionary, row_kind: String, text: String):
+func apply_workload_text_color(_label: Label, _status: Dictionary, _row_kind: String, _text: String):
+	pass
+
+
+func get_workload_cell_color(day: Dictionary, status: Dictionary, text: String, row_kind: String) -> Color:
 	if row_kind == "flow":
-		return
-	if text.to_lower() != "ok":
-		return
-	if bool(status.get("warning", false)):
-		return
-	label.add_theme_color_override("font_color", status.get("text_color", Color(0.0, 0.42, 0.08)))
+		return get_day_color(day)
+	if text.to_lower() == "ok" and not bool(status.get("warning", false)):
+		return WORKLOAD_OK_COLOR
+	if text != "":
+		return status.get("color", get_day_color(day))
+	return get_day_color(day)
 
 
 func add_employee_row(employee: Dictionary, days: Array, mode = "day"):
@@ -651,7 +920,7 @@ func show_employee_detail_popup(employee_id: String, source_button: Button):
 	content.add_child(header)
 
 	var title = Label.new()
-	title.text = str(employee.get("name", "")) + " - " + str(employee.get("position", ""))
+	title.text = str(employee.get("name", "")) + " - " + get_position_display_name(str(employee.get("position", "")))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 14)
 	title.add_theme_color_override("font_color", Color.WHITE)
@@ -665,6 +934,17 @@ func show_employee_detail_popup(employee_id: String, source_button: Button):
 	ui.apply_button_style(fire_button, Color(0.55, 0.18, 0.18), 4)
 	fire_button.pressed.connect(Callable(self, "_on_fire_employee_pressed").bind(active_section, employee_id))
 	header.add_child(fire_button)
+
+	var bonus_button = Button.new()
+	bonus_button.text = "dať prémiu"
+	bonus_button.custom_minimum_size = Vector2(90, 26)
+	bonus_button.add_theme_font_size_override("font_size", 11)
+	var bonus_state = get_employee_bonus_action_state(employee_id)
+	bonus_button.disabled = not bool(bonus_state.get("enabled", false))
+	bonus_button.tooltip_text = str(bonus_state.get("message", ""))
+	ui.apply_button_style(bonus_button, Color(0.22, 0.42, 0.20), 4)
+	bonus_button.pressed.connect(Callable(self, "show_employee_bonus_popup").bind(active_section, employee_id, bonus_button))
+	header.add_child(bonus_button)
 
 	var wage_row = HBoxContainer.new()
 	wage_row.add_theme_constant_override("separation", 6)
@@ -737,6 +1017,43 @@ func make_employee_detail_style() -> StyleBoxFlat:
 	style.content_margin_top = 8
 	style.content_margin_bottom = 8
 	return style
+
+
+func make_center_popup_style(border_color: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.06, 0.05, 0.99)
+	style.border_color = border_color
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(7)
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	style.shadow_size = 10
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 14
+	style.content_margin_bottom = 12
+	return style
+
+
+func get_center_popup_size() -> Vector2i:
+	var viewport_size = get_viewport().get_visible_rect().size
+	var max_width = max(viewport_size.x - 40.0, 320.0)
+	var max_height = max(viewport_size.y - 90.0, 240.0)
+	var width = min(max(viewport_size.x / 3.0, float(CENTER_POPUP_MIN_SIZE.x)), min(float(CENTER_POPUP_MAX_SIZE.x), max_width))
+	var height = min(max(viewport_size.y / 3.0, float(CENTER_POPUP_MIN_SIZE.y)), min(float(CENTER_POPUP_MAX_SIZE.y), max_height))
+	return Vector2i(int(width), int(height))
+
+
+func create_center_popup_ok_button(callback: Callable) -> Button:
+	var button = Button.new()
+	button.text = "OK"
+	button.custom_minimum_size = Vector2(120, 34)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ui.apply_button_style(button, Color(0.07, 0.26, 0.14), 6)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.pressed.connect(callback)
+	return button
 
 
 func apply_employee_wage_input_style(input: LineEdit):
@@ -813,15 +1130,109 @@ func _on_fire_employee_pressed(section: String, employee_id: String):
 	call_deferred("populate_view")
 
 
+func get_employee_bonus_action_state(employee_id: String) -> Dictionary:
+	if ui.employees_manager != null and ui.employees_manager.has_method("get_employee_bonus_action_state"):
+		return ui.employees_manager.get_employee_bonus_action_state(active_section, employee_id)
+	return {"enabled": false, "message": "Prémie nie sú dostupné.", "amount": 0.0}
+
+
+func show_employee_bonus_popup(section: String, employee_id: String, source_button: Button):
+	hide_employee_bonus_popup()
+	if ui.employees_manager == null or not ui.employees_manager.has_method("grant_employee_bonus"):
+		return
+	employee_bonus_popup = PopupPanel.new()
+	employee_bonus_popup.name = "EmployeeBonusPopup"
+	employee_bonus_popup.unresizable = true
+	employee_bonus_popup.min_size = Vector2i(250, 112)
+	add_child(employee_bonus_popup)
+	employee_bonus_popup.add_theme_stylebox_override("panel", make_employee_detail_style())
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(230, 0)
+	content.add_theme_constant_override("separation", 7)
+	employee_bonus_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Prémia zamestnanca"
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_font_size_override("font_size", 13)
+	content.add_child(title)
+
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	content.add_child(row)
+
+	var amount_input = LineEdit.new()
+	amount_input.custom_minimum_size = Vector2(110, 28)
+	amount_input.placeholder_text = "suma"
+	amount_input.select_all_on_focus = true
+	apply_employee_wage_input_style(amount_input)
+	row.add_child(amount_input)
+
+	var euro = Label.new()
+	euro.text = "€"
+	euro.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	euro.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(euro)
+
+	var buttons = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	content.add_child(buttons)
+
+	var ok_button = Button.new()
+	ok_button.text = "OK"
+	ok_button.custom_minimum_size = Vector2(92, 28)
+	ui.apply_button_style(ok_button, Color(0.22, 0.42, 0.20), 4)
+	ok_button.pressed.connect(Callable(self, "_on_employee_bonus_ok_pressed").bind(section, employee_id, amount_input))
+	buttons.add_child(ok_button)
+
+	var back_button = Button.new()
+	back_button.text = "späť"
+	back_button.custom_minimum_size = Vector2(92, 28)
+	ui.apply_button_style(back_button, Color(0.18, 0.18, 0.18), 4)
+	back_button.pressed.connect(Callable(self, "hide_employee_bonus_popup"))
+	buttons.add_child(back_button)
+
+	amount_input.text_submitted.connect(Callable(self, "_on_employee_bonus_text_submitted").bind(section, employee_id, amount_input))
+	var popup_position = Vector2i(0, 0)
+	if source_button != null:
+		popup_position = Vector2i(source_button.global_position + Vector2(0, source_button.size.y + 4))
+	employee_bonus_popup.popup(Rect2i(popup_position, Vector2i(250, 112)))
+	amount_input.grab_focus()
+
+
+func _on_employee_bonus_text_submitted(_new_text: String, section: String, employee_id: String, amount_input: LineEdit):
+	_on_employee_bonus_ok_pressed(section, employee_id, amount_input)
+
+
+func _on_employee_bonus_ok_pressed(section: String, employee_id: String, amount_input: LineEdit):
+	if ui.employees_manager == null or not ui.employees_manager.has_method("grant_employee_bonus"):
+		return
+	var result = ui.employees_manager.grant_employee_bonus(section, employee_id, parse_money_input(amount_input.text))
+	if not bool(result.get("ok", false)):
+		push_warning(str(result.get("message", "Prémiu sa nepodarilo uložiť.")))
+		return
+	hide_employee_bonus_popup()
+	hide_employee_detail_popup()
+	call_deferred("populate_view")
+
+
 func parse_money_input(text: String) -> float:
 	var cleaned = str(text).strip_edges().replace(",", ".").replace("€", "")
 	return max(cleaned.to_float(), 0.0)
 
 
 func hide_employee_detail_popup():
+	hide_employee_bonus_popup()
 	if employee_detail_popup != null:
 		employee_detail_popup.queue_free()
 		employee_detail_popup = null
+
+
+func hide_employee_bonus_popup():
+	if employee_bonus_popup != null:
+		employee_bonus_popup.queue_free()
+		employee_bonus_popup = null
 
 
 func get_employee_tooltip(employee_id: String) -> String:
@@ -845,24 +1256,12 @@ func add_shift_day_cell(employee: Dictionary, day: Dictionary, mode = "day"):
 		ui.employees_days_grid.add_child(cell)
 		add_shift_button(employee, day, "am", HALF_DAY_WIDTH, is_month_start(day), cell)
 		add_shift_button(employee, day, "pm", HALF_DAY_WIDTH, false, cell)
-	elif mode == "night":
-		add_night_shift_day_cell(employee, day)
 	else:
 		add_shift_button(employee, day, "day", get_day_width(), is_month_start(day), ui.employees_days_grid)
 
 
-func add_night_shift_day_cell(employee: Dictionary, day: Dictionary):
+func add_shift_button(employee: Dictionary, day: Dictionary, slot = "", width = -1.0, month_start = false, parent = null):
 	var timestamp = int(day["timestamp"])
-	var cell = HBoxContainer.new()
-	cell.custom_minimum_size = Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT)
-	cell.add_theme_constant_override("separation", 0)
-	ui.employees_days_grid.add_child(cell)
-	add_shift_button(employee, day, NIGHT_SHIFT_SLOT, HALF_DAY_WIDTH, is_month_start(day), cell, timestamp, false, "end")
-	add_shift_button(employee, day, NIGHT_SHIFT_SLOT, HALF_DAY_WIDTH, false, cell, timestamp + SECONDS_PER_DAY, true, "start")
-
-
-func add_shift_button(employee: Dictionary, day: Dictionary, slot = "", width = -1.0, month_start = false, parent = null, effective_timestamp = -1, night_start_half = false, night_merge_side = ""):
-	var timestamp = int(day["timestamp"]) if int(effective_timestamp) < 0 else int(effective_timestamp)
 	var button = Button.new()
 	var cell_width = EMPLOYEE_DAY_WIDTH if width <= 0.0 else width
 	button.custom_minimum_size = Vector2(cell_width, EMPLOYEE_ROW_HEIGHT)
@@ -871,20 +1270,17 @@ func add_shift_button(employee: Dictionary, day: Dictionary, slot = "", width = 
 	button.text = get_shift_text(active_section, str(employee.get("id", "")), timestamp, str(slot))
 	var has_night_shift = str(slot) == NIGHT_SHIFT_SLOT and button.text != ""
 	var resigned = is_employee_resigned(str(employee.get("id", "")))
-	if night_start_half and button.text != "":
-		button.text = ""
-		button.tooltip_text = "Nočná zmena začína večer a končí ráno nasledujúceho dňa."
 	button.add_theme_color_override("font_color", Color.BLACK)
 	button.add_theme_color_override("font_hover_color", Color.BLACK)
 	button.add_theme_color_override("font_focus_color", Color.BLACK)
 	button.add_theme_color_override("font_pressed_color", Color.BLACK)
 	var has_variable_options = has_regular_shift_options(str(employee.get("id", "")))
 	if is_brigadier_employee(str(employee.get("id", ""))):
-		button.tooltip_text = "Brigádnik: zadaj 4-12 hodín. Mesačný limit je 100 hodín."
+		button.tooltip_text = "Recepčný brigádnik: 4-7 h, poobede aj ☾ 12 h. Mesačný limit je 100 h." if active_section == "Recepcia" else "Brigádnik: zadaj 4-12 hodín. Mesačný limit je 100 hodín."
 	elif has_variable_options:
 		button.tooltip_text = "Vyber dĺžku zmeny."
 	if has_night_shift:
-		apply_night_shift_button_style(button, Color(0.78, 0.78, 0.78) if resigned else get_day_color(day), month_start, str(night_merge_side))
+		ui.apply_button_style(button, Color(0.78, 0.78, 0.78) if resigned else get_day_color(day), 0, month_start)
 	else:
 		ui.apply_button_style(button, Color(0.78, 0.78, 0.78) if resigned else get_day_color(day), 0, month_start)
 	if can_change_shift(timestamp) and not resigned:
@@ -901,27 +1297,6 @@ func add_shift_button(employee: Dictionary, day: Dictionary, slot = "", width = 
 	target_parent.add_child(button)
 
 
-func apply_night_shift_button_style(button: Button, color: Color, month_start: bool, merge_side: String):
-	var normal = StyleBoxFlat.new()
-	normal.bg_color = color.lightened(0.05)
-	normal.border_color = Color(0.45, 0.45, 0.45)
-	normal.set_border_width_all(1)
-	if month_start:
-		normal.border_width_left = 4
-	if merge_side == "start":
-		normal.border_width_right = 0
-	elif merge_side == "end":
-		normal.border_width_left = 0
-	var hover = normal.duplicate()
-	hover.bg_color = color.lightened(0.13)
-	var pressed = normal.duplicate()
-	pressed.bg_color = color.darkened(0.05)
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", pressed)
-	button.add_theme_stylebox_override("focus", normal)
-
-
 func _on_shift_pressed(employee_id: String, timestamp: int, slot = ""):
 	if not can_change_shift(timestamp):
 		return
@@ -935,13 +1310,14 @@ func _on_shift_pressed(employee_id: String, timestamp: int, slot = ""):
 func _on_brigadier_shift_pressed(employee_id: String, timestamp: int, slot = "", source_button: Button = null):
 	if not can_change_shift(timestamp):
 		return
+	var effective_slot = get_brigadier_pressed_slot(employee_id, timestamp, str(slot))
 	pending_brigadier_shift = {
 		"section": active_section,
 		"employee_id": employee_id,
 		"timestamp": timestamp,
-		"slot": str(slot)
+		"slot": effective_slot
 	}
-	if get_brigadier_shift_hours(employee_id, timestamp, str(slot)) > 0.0:
+	if get_brigadier_shift_hours(employee_id, timestamp, effective_slot) > 0.0:
 		apply_brigadier_shift_hours(0.0)
 		return
 	show_brigadier_hours_popup(source_button)
@@ -972,23 +1348,22 @@ func show_brigadier_hours_popup(source_button: Button):
 	var menu = VBoxContainer.new()
 	menu.add_theme_constant_override("separation", 0)
 	brigadier_hours_popup.add_child(menu)
-	var available_hours = get_brigadier_available_hours()
-	for hours in range(4, 13):
+	var options = get_brigadier_hour_options()
+	for hours in options:
 		var option = Button.new()
-		option.text = str(hours)
+		option.text = get_brigadier_hour_option_text(float(hours))
 		option.custom_minimum_size = Vector2(72, 28)
-		option.add_theme_color_override("font_color", Color.BLACK)
-		option.add_theme_color_override("font_hover_color", Color.BLACK)
-		option.add_theme_color_override("font_pressed_color", Color.BLACK)
-		option.disabled = float(hours) > available_hours
+		apply_hour_option_button_style(option)
+		var validation = can_set_brigadier_shift_hours(float(hours))
+		option.disabled = not bool(validation.get("ok", true))
 		if option.disabled:
-			option.tooltip_text = "Mesačný limit brigádnika je 100 hodín."
+			option.tooltip_text = str(validation.get("message", "Túto zmenu nie je možné zadať."))
 		option.pressed.connect(Callable(self, "_on_brigadier_hours_selected").bind(float(hours)))
 		menu.add_child(option)
 	var popup_position = Vector2i(0, 0)
 	if source_button != null:
 		popup_position = Vector2i(source_button.global_position + Vector2(0, source_button.size.y))
-	brigadier_hours_popup.popup(Rect2i(popup_position, Vector2i(80, 252)))
+	brigadier_hours_popup.popup(Rect2i(popup_position, Vector2i(88, max(32, options.size() * 28))))
 
 
 func _on_brigadier_hours_selected(hours: float):
@@ -1039,9 +1414,7 @@ func show_variable_shift_popup(source_button: Button):
 		var option = Button.new()
 		option.text = str(int(hours))
 		option.custom_minimum_size = Vector2(72, 28)
-		option.add_theme_color_override("font_color", Color.BLACK)
-		option.add_theme_color_override("font_hover_color", Color.BLACK)
-		option.add_theme_color_override("font_pressed_color", Color.BLACK)
+		apply_hour_option_button_style(option)
 		option.pressed.connect(Callable(self, "_on_variable_shift_hours_selected").bind(float(hours)))
 		menu.add_child(option)
 	var popup_position = Vector2i(0, 0)
@@ -1054,6 +1427,31 @@ func _on_variable_shift_hours_selected(hours: float):
 	apply_regular_shift_hours(hours)
 
 
+func apply_hour_option_button_style(button: Button):
+	button.add_theme_color_override("font_color", Color.BLACK)
+	button.add_theme_color_override("font_hover_color", Color.BLACK)
+	button.add_theme_color_override("font_focus_color", Color.BLACK)
+	button.add_theme_color_override("font_pressed_color", Color.BLACK)
+	button.add_theme_color_override("font_disabled_color", Color(0.35, 0.35, 0.35))
+	button.add_theme_stylebox_override("normal", make_hour_option_style(Color(0.92, 0.92, 0.86)))
+	button.add_theme_stylebox_override("hover", make_hour_option_style(Color(1.0, 0.98, 0.88)))
+	button.add_theme_stylebox_override("pressed", make_hour_option_style(Color(0.84, 0.84, 0.76)))
+	button.add_theme_stylebox_override("focus", make_hour_option_style(Color(1.0, 0.98, 0.88)))
+	button.add_theme_stylebox_override("disabled", make_hour_option_style(Color(0.76, 0.76, 0.70)))
+
+
+func make_hour_option_style(bg_color: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg_color
+	style.border_color = Color(0.46, 0.46, 0.40)
+	style.set_border_width_all(1)
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 3
+	style.content_margin_bottom = 3
+	return style
+
+
 func hide_variable_shift_popup():
 	if variable_shift_popup != null:
 		variable_shift_popup.queue_free()
@@ -1064,6 +1462,50 @@ func hide_brigadier_hours_popup():
 	if brigadier_hours_popup != null:
 		brigadier_hours_popup.queue_free()
 		brigadier_hours_popup = null
+
+
+func get_brigadier_pressed_slot(employee_id: String, timestamp: int, slot: String) -> String:
+	if active_section == "Recepcia" and slot == "pm" and get_brigadier_shift_hours(employee_id, timestamp, NIGHT_SHIFT_SLOT) > 0.0:
+		return NIGHT_SHIFT_SLOT
+	return slot
+
+
+func get_brigadier_hour_options() -> Array:
+	var section = str(pending_brigadier_shift.get("section", active_section))
+	var slot = str(pending_brigadier_shift.get("slot", ""))
+	if section == "Recepcia":
+		if slot == "am":
+			return [4, 5, 6, 7]
+		if slot == "pm":
+			return [4, 5, 6, 7, 12]
+		if slot == NIGHT_SHIFT_SLOT:
+			return [12]
+	return [4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+
+func get_brigadier_hour_option_text(hours: float) -> String:
+	var section = str(pending_brigadier_shift.get("section", active_section))
+	var slot = str(pending_brigadier_shift.get("slot", ""))
+	if section == "Recepcia" and (slot == "pm" or slot == NIGHT_SHIFT_SLOT) and is_equal_approx(hours, 12.0):
+		return "☾ 12"
+	return str(int(hours))
+
+
+func can_set_brigadier_shift_hours(hours: float) -> Dictionary:
+	if pending_brigadier_shift.is_empty() or ui.employees_manager == null:
+		return {"ok": true, "message": ""}
+	if ui.employees_manager.has_method("can_set_brigadier_shift_hours"):
+		return ui.employees_manager.can_set_brigadier_shift_hours(
+			str(pending_brigadier_shift.get("section", active_section)),
+			str(pending_brigadier_shift.get("employee_id", "")),
+			int(pending_brigadier_shift.get("timestamp", 0)),
+			str(pending_brigadier_shift.get("slot", "")),
+			hours
+		)
+	var available_hours = get_brigadier_available_hours()
+	if hours > available_hours:
+		return {"ok": false, "message": "Mesačný limit brigádnika je 100 hodín."}
+	return {"ok": true, "message": ""}
 
 
 func get_brigadier_available_hours() -> float:
@@ -1193,14 +1635,14 @@ func get_position_tables(section: String) -> Array:
 		return [
 			{"title": "Gazdiné", "positions": ["gazdiná"], "mode": "day", "show_dates": true, "meal_row": false, "workload_rows": 1},
 			{"title": "Chyžné", "positions": ["chyžná"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Brigádnici", "positions": ["brigádnik"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
+			{"title": "Brigádnici", "positions": ["brigádnik housekeeping"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
 		]
 	if section == "Reštaurácia a bar":
 		return [
-			{"title": "Vrchní čašníci", "positions": ["vrchný čašník"], "mode": "half", "show_dates": true, "meal_row": true, "workload_rows": 1},
+			{"title": "Vrchní čašníci", "positions": ["vrchný čašník"], "mode": "half", "show_dates": true, "meal_row": true, "workload_rows": [{"label": "hodiny čašníkov", "kind": "waiters"}]},
 			{"title": "Čašníci", "positions": ["čašník"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Brigádnici", "positions": ["brigádnik"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Barmani", "positions": ["barman"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 1}
+			{"title": "Brigádnici", "positions": ["brigádnik čašník"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0},
+			{"title": "Barmani", "positions": ["barman"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": [{"label": "bar", "kind": "bar"}]}
 		]
 	if section == "Recepcia":
 		return [
@@ -1216,29 +1658,40 @@ func get_position_tables(section: String) -> Array:
 				]
 			},
 			{"title": "Denní recepční", "positions": ["denný recepčný", "denná recepčná"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Brigádnici", "positions": ["brigádnik"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0},
+			{"title": "Brigádnici", "positions": ["brigádnik recepcia"], "mode": "half", "show_dates": false, "meal_row": false, "workload_rows": 0},
 			{"title": "Noční recepční", "positions": ["nočný recepčný", "nočná recepčná"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
 		]
 	if section == "Kuchyňa":
 		return [
-			{"title": "Šéfkuchári", "positions": ["šéfkuchár"], "mode": "day", "show_dates": true, "meal_row": true, "workload_rows": 1},
+			{"title": "Šéfkuchári", "positions": ["šéfkuchár"], "mode": "day", "show_dates": true, "meal_row": true, "workload_rows": [{"label": "hodiny kuchárov", "kind": "cook"}]},
 			{"title": "Kuchári", "positions": ["kuchár"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Pomocná sila", "positions": ["pomocná sila"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Brigádnici kuchyne", "positions": ["brigádnik kuchyne"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Brigádnici pomocnej sily", "positions": ["brigádnik pomocnej sily"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
+			{"title": "Brigádnici - kuchyňa", "positions": ["brigádnik kuchyne"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
+			{"title": "Pomocná sila", "positions": ["pomocná sila"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": [{"label": "hodiny pomocnej sily", "kind": "helper"}]},
+			{"title": "Brigádnici - pomocná sila", "positions": ["brigádnik pomocnej sily"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
 		]
 	if section == "Wellness":
 		return [
-			{"title": "Vedúci wellnessu", "positions": ["vedúci wellnessu"], "mode": "day", "show_dates": true, "meal_row": false, "workload_rows": 1},
-			{"title": "Recepční wellnessu", "positions": ["recepčný wellnessu"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
+			{
+				"title": "Vedúci wellnessu",
+				"positions": ["vedúci wellnessu"],
+				"mode": "day",
+				"show_dates": true,
+				"meal_row": false,
+				"workload_rows": [
+					{"label": "ubytovaní hostia", "kind": "wellness_guests"},
+					{"label": "obsluha / upratovanie", "kind": "wellness_max"}
+				]
+			},
+			{"title": "Pracovníci wellnessu", "positions": ["pracovník wellnessu"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
 			{"title": "Upratovačky wellnessu", "positions": ["upratovačka wellnessu"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
 			{"title": "Plavčíci", "positions": ["plavčík"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
+			{"title": "Brigádnici", "positions": ["brigádnik wellnessu"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
 			{"title": "Maséri", "positions": ["masér"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
-			{"title": "Brigádnici", "positions": ["brigádnik"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
+			{"title": "Brigádnici - masér", "positions": ["brigádnik masér"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
 		]
 	if section == "Prevádzka a údržba":
 		return [
-			{"title": "Riaditelia", "positions": ["riaditeľ"], "mode": "day", "show_dates": true, "meal_row": false, "workload_rows": 1},
+			{"title": "Riaditelia", "positions": ["riaditeľ"], "mode": "day", "show_dates": true, "meal_row": false, "workload_rows": 0},
 			{"title": "Prevádzkári", "positions": ["prevádzkár"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
 			{"title": "Údržbári", "positions": ["údržbár"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0},
 			{"title": "Ekonómky", "positions": ["ekonómka"], "mode": "day", "show_dates": false, "meal_row": false, "workload_rows": 0}
@@ -1275,6 +1728,8 @@ func get_position_title(position: String, section: String) -> String:
 			return "Chyžné"
 		"gazdiná":
 			return "Gazdiné"
+		"brigádnik housekeeping":
+			return "Brigádnici"
 		"recepčná", "recepčný":
 			return "Recepční"
 		"vedúci recepcie":
@@ -1283,10 +1738,14 @@ func get_position_title(position: String, section: String) -> String:
 			return "Denní recepční"
 		"nočný recepčný", "nočná recepčná":
 			return "Noční recepční"
+		"brigádnik recepcia":
+			return "Brigádnici"
 		"vrchný čašník":
 			return "Vrchní čašníci"
 		"čašník":
 			return "Čašníci"
+		"brigádnik čašník":
+			return "Brigádnici"
 		"barman":
 			return "Barmani"
 		"šéfkuchár":
@@ -1296,19 +1755,23 @@ func get_position_title(position: String, section: String) -> String:
 		"pomocná sila":
 			return "Pomocná sila"
 		"brigádnik kuchyne":
-			return "Brigádnici kuchyne"
+			return "Brigádnici - kuchyňa"
 		"brigádnik pomocnej sily":
-			return "Brigádnici pomocnej sily"
+			return "Brigádnici - pomocná sila"
 		"vedúci wellnessu":
 			return "Vedúci wellnessu"
-		"recepčný wellnessu":
-			return "Recepční wellnessu"
+		"pracovník wellnessu":
+			return "Pracovníci wellnessu"
 		"upratovačka wellnessu":
 			return "Upratovačky wellnessu"
+		"brigádnik wellnessu":
+			return "Brigádnici"
 		"plavčík":
 			return "Plavčíci"
 		"masér":
 			return "Maséri"
+		"brigádnik masér":
+			return "Brigádnici - masér"
 		"riaditeľ":
 			return "Riaditelia"
 		"prevádzkár":
@@ -1317,10 +1780,22 @@ func get_position_title(position: String, section: String) -> String:
 			return "Údržbári"
 		"ekonómka":
 			return "Ekonómky"
-		"brigádnik":
-			return "Brigádnici"
 		_:
 			return get_section_table_title(section)
+
+
+func get_position_display_name(position: String) -> String:
+	match position:
+		"brigádnik housekeeping", "brigádnik recepcia", "brigádnik čašník", "brigádnik wellnessu":
+			return "brigádnik"
+		"brigádnik kuchyne":
+			return "brigádnik - kuchyňa"
+		"brigádnik pomocnej sily":
+			return "brigádnik - pomocná sila"
+		"brigádnik masér":
+			return "brigádnik - masér"
+		_:
+			return position
 
 
 func get_section_table_title(section: String) -> String:

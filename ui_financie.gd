@@ -22,6 +22,7 @@ var finance
 var room_price_step = 2
 var pending_action = ""
 var pending_loan = {}
+var finance_detail_popup: PopupPanel
 
 var root_layout: VBoxContainer
 var finance_view: VBoxContainer
@@ -30,6 +31,11 @@ var detail_title: Label
 var detail_content: VBoxContainer
 var confirmation_dialog: ConfirmationDialog
 var balance_label: Label
+var breakfast_price_edit: LineEdit
+var breakfast_recommended_label: Label
+var dinner_price_edit: LineEdit
+var dinner_recommended_label: Label
+var meal_price_error_dialog: AcceptDialog
 var room_price_slider: HSlider
 var room_price_label: Label
 var table_frame: VBoxContainer
@@ -41,6 +47,9 @@ var detail_scroll: ScrollContainer
 var header_grid: GridContainer
 var label_grid: GridContainer
 var values_grid: GridContainer
+
+const CENTER_POPUP_MIN_SIZE = Vector2i(540, 340)
+const CENTER_POPUP_MAX_SIZE = Vector2i(760, 560)
 
 
 func setup(finance_manager):
@@ -61,6 +70,7 @@ func build_ui():
 	root_layout.add_child(finance_view)
 
 	var top_bar = HBoxContainer.new()
+	top_bar.visible = false
 	top_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	finance_view.add_child(top_bar)
 
@@ -92,6 +102,7 @@ func build_ui():
 	build_bottom_controls()
 	build_detail_view()
 	build_confirmation_dialog()
+	build_meal_price_error_dialog()
 
 
 func build_finance_table_shell():
@@ -166,12 +177,93 @@ func build_finance_table_shell():
 
 func build_bottom_controls():
 	var bottom_column = VBoxContainer.new()
-	bottom_column.custom_minimum_size = Vector2(820, 0)
+	bottom_column.custom_minimum_size = Vector2(430, 0)
 	bottom_column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	bottom_column.add_theme_constant_override("separation", 8)
 	finance_view.add_child(bottom_column)
-	build_room_price_control(bottom_column)
 	build_action_buttons(bottom_column)
+
+
+func build_meal_price_controls(parent: Node):
+	var column = VBoxContainer.new()
+	column.custom_minimum_size = Vector2(ROOM_PRICE_CONTROL_WIDTH + 260, 0)
+	column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	column.add_theme_constant_override("separation", 5)
+	parent.add_child(column)
+
+	var title = Label.new()
+	title.text = "Cena stravy"
+	title.custom_minimum_size = Vector2(ROOM_PRICE_CONTROL_WIDTH, 24)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_font_size_override("font_size", 20)
+	column.add_child(title)
+
+	var breakfast_row = create_meal_price_row("raňajky:", "breakfast")
+	column.add_child(breakfast_row)
+	var dinner_row = create_meal_price_row("večere:", "dinner")
+	column.add_child(dinner_row)
+	update_meal_price_controls()
+
+
+func create_meal_price_row(label_text: String, meal_id: String) -> HBoxContainer:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var label = Label.new()
+	label.text = label_text
+	label.custom_minimum_size = Vector2(86, 28)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.add_theme_font_size_override("font_size", 15)
+	row.add_child(label)
+
+	var edit = LineEdit.new()
+	edit.custom_minimum_size = Vector2(86, 28)
+	edit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	edit.add_theme_color_override("font_color", FINANCE_PINK_SOFT)
+	edit.add_theme_color_override("font_placeholder_color", Color(1.0, 0.70, 0.86))
+	edit.add_theme_stylebox_override("normal", make_meal_price_edit_style(Color(0.09, 0.10, 0.12), FINANCE_PINK))
+	edit.add_theme_stylebox_override("focus", make_meal_price_edit_style(Color(0.11, 0.12, 0.14), FINANCE_PINK_SOFT, 2))
+	edit.add_theme_stylebox_override("read_only", make_meal_price_edit_style(Color(0.07, 0.08, 0.09), Color(0.35, 0.35, 0.35)))
+	edit.text_submitted.connect(func(value): _on_meal_price_submitted(meal_id, value))
+	edit.focus_exited.connect(func(): _on_meal_price_submitted(meal_id, edit.text))
+	row.add_child(edit)
+
+	var currency = Label.new()
+	currency.text = "€"
+	currency.custom_minimum_size = Vector2(16, 28)
+	currency.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	currency.add_theme_color_override("font_color", FINANCE_PINK_SOFT)
+	row.add_child(currency)
+
+	var recommended = Label.new()
+	recommended.custom_minimum_size = Vector2(250, 28)
+	recommended.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	recommended.add_theme_color_override("font_color", Color.WHITE)
+	recommended.add_theme_font_size_override("font_size", 13)
+	recommended.add_theme_font_override("font", get_theme_font("italics", "Label"))
+	row.add_child(recommended)
+
+	if meal_id == "breakfast":
+		breakfast_price_edit = edit
+		breakfast_recommended_label = recommended
+	else:
+		dinner_price_edit = edit
+		dinner_recommended_label = recommended
+	return row
+
+
+func make_meal_price_edit_style(bg: Color, border: Color, border_width: int = 1) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(border_width)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	return style
 
 
 func build_room_price_control(parent: Node):
@@ -186,7 +278,7 @@ func build_room_price_control(parent: Node):
 	title.custom_minimum_size = Vector2(ROOM_PRICE_CONTROL_WIDTH, 22)
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	title.add_theme_color_override("font_color", FINANCE_PINK_SOFT)
+	title.add_theme_color_override("font_color", Color.WHITE)
 	title.add_theme_font_size_override("font_size", 24)
 	column.add_child(title)
 
@@ -212,7 +304,7 @@ func build_room_price_control(parent: Node):
 	room_price_label.custom_minimum_size = Vector2(82, 30)
 	room_price_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	room_price_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	room_price_label.add_theme_color_override("font_color", FINANCE_PINK_SOFT)
+	room_price_label.add_theme_color_override("font_color", Color.WHITE)
 	room_price_label.add_theme_font_size_override("font_size", 20)
 	slider_row.add_child(room_price_label)
 	update_room_price_label()
@@ -228,9 +320,56 @@ func _on_room_price_slider_changed(value: float):
 
 
 func update_room_price_label():
-	if room_price_label == null or finance == null:
+	if not is_instance_valid(room_price_label) or finance == null:
 		return
 	room_price_label.text = "x%s" % str(finance.get_room_price_multiplier())
+
+
+func update_meal_price_controls():
+	if finance == null:
+		return
+	update_meal_price_control("breakfast", breakfast_price_edit, breakfast_recommended_label)
+	update_meal_price_control("dinner", dinner_price_edit, dinner_recommended_label)
+
+
+func update_meal_price_control(meal_id: String, edit: LineEdit, recommended_label: Label):
+	if is_instance_valid(edit) and finance.has_method("get_meal_price"):
+		edit.text = format_plain_price(float(finance.get_meal_price(meal_id)))
+	if is_instance_valid(recommended_label) and finance.has_method("get_meal_recommended_price"):
+		recommended_label.text = "odporúčaná cena je " + finance.format_money(float(finance.get_meal_recommended_price(meal_id)))
+
+
+func _on_meal_price_submitted(meal_id: String, value: String):
+	if finance == null or not finance.has_method("set_meal_price"):
+		return
+	var parsed = parse_price_input(value)
+	if is_nan(parsed):
+		show_meal_price_error("Zadajte platnú sumu.")
+		update_meal_price_controls()
+		return
+	var result = finance.set_meal_price(meal_id, parsed)
+	if not bool(result.get("ok", false)):
+		show_meal_price_error(str(result.get("message", "Neplatná suma.")))
+	update_meal_price_controls()
+
+
+func parse_price_input(value: String) -> float:
+	var normalized = value.strip_edges().replace(",", ".").replace("€", "").strip_edges()
+	if not normalized.is_valid_float():
+		return NAN
+	return float(normalized)
+
+
+func format_plain_price(value: float) -> String:
+	return "%.2f" % value
+
+
+func show_meal_price_error(message: String):
+	if meal_price_error_dialog == null:
+		push_warning(message)
+		return
+	meal_price_error_dialog.dialog_text = message
+	meal_price_error_dialog.popup_centered()
 
 
 func build_action_buttons(parent: Node):
@@ -238,7 +377,7 @@ func build_action_buttons(parent: Node):
 	actions.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	actions.add_theme_constant_override("separation", 10)
 	parent.add_child(actions)
-	add_action_button(actions, "Hotel", func(): show_detail_view("Hotel"))
+	add_action_button(actions, "Ceny", func(): show_detail_view("Ceny"))
 	add_action_button(actions, "Pôžička", func(): show_detail_view("Pôžička"))
 	add_action_button(actions, "Reklama", func(): show_detail_view("Reklama"))
 	var spacer = Control.new()
@@ -284,6 +423,72 @@ func make_finance_action_style(bg: Color, border: Color, border_width: int) -> S
 	style.content_margin_right = 10
 	style.content_margin_top = 8
 	style.content_margin_bottom = 8
+	return style
+
+
+func make_finance_center_popup_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.08, 0.10, 0.99)
+	style.border_color = FINANCE_PINK
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(7)
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	style.shadow_size = 10
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 14
+	style.content_margin_bottom = 12
+	return style
+
+
+func get_center_popup_size() -> Vector2i:
+	var viewport_size = get_viewport().get_visible_rect().size
+	var max_width = max(viewport_size.x - 40.0, 320.0)
+	var max_height = max(viewport_size.y - 90.0, 240.0)
+	var width = min(max(viewport_size.x / 3.0, float(CENTER_POPUP_MIN_SIZE.x)), min(float(CENTER_POPUP_MAX_SIZE.x), max_width))
+	var height = min(max(viewport_size.y / 3.0, float(CENTER_POPUP_MIN_SIZE.y)), min(float(CENTER_POPUP_MAX_SIZE.y), max_height))
+	return Vector2i(int(width), int(height))
+
+
+func create_finance_popup_ok_button() -> Button:
+	var button = Button.new()
+	button.text = "OK"
+	button.custom_minimum_size = Vector2(120, 34)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	button.add_theme_stylebox_override("normal", make_finance_action_style(FINANCE_DARK_PANEL, FINANCE_PINK, 1))
+	button.add_theme_stylebox_override("hover", make_finance_action_style(FINANCE_DARK_PANEL.lightened(0.08), FINANCE_PINK_SOFT, 2))
+	button.add_theme_stylebox_override("pressed", make_finance_action_style(FINANCE_DARK_PANEL.darkened(0.04), FINANCE_PINK_SOFT, 2))
+	button.add_theme_stylebox_override("focus", make_finance_action_style(FINANCE_DARK_PANEL, FINANCE_PINK_SOFT, 2))
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.pressed.connect(Callable(self, "hide_finance_detail_popup"))
+	return button
+
+
+func apply_finance_popup_option_style(button: Button):
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_focus_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color(0.56, 0.56, 0.56))
+	button.add_theme_stylebox_override("normal", make_finance_popup_option_style(Color(0.18, 0.18, 0.18), Color(0.38, 0.38, 0.38), 1))
+	button.add_theme_stylebox_override("hover", make_finance_popup_option_style(Color(0.24, 0.24, 0.24), FINANCE_PINK_SOFT, 1))
+	button.add_theme_stylebox_override("pressed", make_finance_popup_option_style(Color(0.13, 0.13, 0.13), FINANCE_PINK, 1))
+	button.add_theme_stylebox_override("focus", make_finance_popup_option_style(Color(0.18, 0.18, 0.18), FINANCE_PINK_SOFT, 1))
+	button.add_theme_stylebox_override("disabled", make_finance_popup_option_style(Color(0.12, 0.12, 0.12), Color(0.28, 0.28, 0.28), 1))
+
+
+func make_finance_popup_option_style(bg: Color, border: Color, border_width: int) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(border_width)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 5
+	style.content_margin_bottom = 5
 	return style
 
 
@@ -370,12 +575,19 @@ func build_confirmation_dialog():
 	add_child(confirmation_dialog)
 
 
+func build_meal_price_error_dialog():
+	meal_price_error_dialog = AcceptDialog.new()
+	meal_price_error_dialog.ok_button_text = "OK"
+	add_child(meal_price_error_dialog)
+
+
 func refresh_finances(month_data: Array, current_balance: float):
 	clear_container(header_grid)
 	clear_container(label_grid)
 	clear_container(values_grid)
 	if balance_label != null:
 		balance_label.text = "Aktuálny zostatok: " + finance.format_money(current_balance)
+	update_meal_price_controls()
 	populate_finance_table(month_data)
 	call_deferred("update_table_scrollbar")
 
@@ -392,7 +604,7 @@ func populate_finance_table(month_data: Array):
 	add_money_row("Pôžičky a dotácie", "loans_and_grants", month_data, INCOME_COLOR)
 	add_money_row("Výdaje na izbonoc", "room_night_expense", month_data, EXPENSE_COLOR, true)
 	add_money_row("Energie", "energy", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
-	add_money_row("Kuchyňa", "kitchen", month_data, EXPENSE_COLOR, true)
+	add_money_row("Kuchyňa", "kitchen", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
 	add_money_row("Platy zamestnancov", "salaries", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
 	add_money_row("Odvody", "contributions", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
 	add_money_row("Sezónne", "seasonal", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
@@ -480,22 +692,55 @@ func _on_values_scroll_gui_input(event: InputEvent):
 
 
 func show_detail_view(title: String):
-	detail_title.text = title
-	clear_container(detail_content)
-	if title == "Pôžička":
+	hide_finance_detail_popup()
+	if detail_title != null:
+		detail_title.text = title
+	finance_detail_popup = PopupPanel.new()
+	finance_detail_popup.name = "FinanceDetailPopup"
+	finance_detail_popup.unresizable = true
+	finance_detail_popup.add_theme_stylebox_override("panel", make_finance_center_popup_style())
+	add_child(finance_detail_popup)
+
+	var popup_layout = VBoxContainer.new()
+	popup_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	popup_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	popup_layout.add_theme_constant_override("separation", 10)
+	finance_detail_popup.add_child(popup_layout)
+
+	var title_label = Label.new()
+	title_label.text = title
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_label.add_theme_color_override("font_color", Color.WHITE)
+	title_label.add_theme_font_size_override("font_size", 18)
+	popup_layout.add_child(title_label)
+
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	popup_layout.add_child(scroll)
+
+	detail_content = VBoxContainer.new()
+	detail_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_content.add_theme_constant_override("separation", 8)
+	scroll.add_child(detail_content)
+
+	if title == "Ceny":
+		populate_prices_view()
+	elif title == "Pôžička":
 		populate_loan_view()
 	elif title == "Reklama":
 		populate_advertisement_view()
-	elif title == "Hotel":
-		populate_hotel_upgrade_view()
 	else:
 		populate_empty_detail_view()
-	finance_view.visible = false
-	detail_view.visible = true
+
+	popup_layout.add_child(create_finance_popup_ok_button())
+	finance_detail_popup.popup_centered(get_center_popup_size())
 
 
 func refresh_current_detail():
-	if detail_view != null and detail_view.visible and detail_title != null:
+	if finance_detail_popup != null and detail_title != null:
 		show_detail_view(str(detail_title.text))
 
 
@@ -507,97 +752,38 @@ func populate_empty_detail_view():
 	detail_content.add_child(label)
 
 
+func populate_prices_view():
+	build_meal_price_controls(detail_content)
+	var spacer = Control.new()
+	spacer.custom_minimum_size = Vector2(0, 12)
+	detail_content.add_child(spacer)
+	build_room_price_control(detail_content)
+
+
 func populate_advertisement_view():
 	if finance.is_advertisement_active():
 		var active = finance.get_active_advertisement()
 		var info = Label.new()
 		info.text = "%s beží ešte %d dní. Multiplikátor rezervácií: x%s" % [str(active.get("name", "Reklama")), int(active.get("days_remaining", 0)), str(float(active.get("multiplier", 1.0)))]
 		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		info.add_theme_color_override("font_color", Color.BLACK)
+		info.add_theme_color_override("font_color", Color.WHITE)
 		info.add_theme_font_size_override("font_size", 18)
 		detail_content.add_child(info)
 		return
 	for option in finance.get_advertisement_options():
 		var button = Button.new()
 		button.text = "%s - %s | x%s rezervácií | %d dní" % [str(option["name"]), finance.format_money(float(option["price"])), str(float(option["multiplier"])), int(option["days"])]
-		button.custom_minimum_size = Vector2(520, 34)
+		button.custom_minimum_size = Vector2(0, 34)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 12)
 		button.disabled = finance.current_balance < float(option["price"])
-		button.add_theme_color_override("font_color", Color.BLACK)
+		apply_finance_popup_option_style(button)
 		var option_data = option.duplicate(true)
 		button.pressed.connect(func():
 			if finance.buy_advertisement(option_data):
 				show_detail_view("Reklama")
 		)
 		detail_content.add_child(button)
-
-
-func show_hotel_upgrade_view():
-	show_detail_view("Hotel")
-
-
-func populate_hotel_upgrade_view():
-	for section in finance.get_upgrade_sections("Hotel"):
-		var section_name = str(section)
-		add_detail_button(section_name, Callable(self, "show_upgrade_section_view").bind("Hotel", section_name))
-
-
-func show_upgrade_section_view(group_name: String, section_name: String):
-	detail_title.text = group_name + " - " + section_name
-	clear_container(detail_content)
-	populate_upgrade_section_view(group_name, section_name)
-	add_detail_button("Späť", func(): show_detail_view(group_name))
-
-
-func populate_upgrade_section_view(group_name: String, section_name: String):
-	var section_upgrades = finance.get_upgrades(group_name, section_name)
-	if section_upgrades.is_empty():
-		populate_empty_detail_view()
-		return
-	for upgrade in section_upgrades:
-		add_global_upgrade_row(upgrade)
-
-
-func add_global_upgrade_row(upgrade: Dictionary):
-	var row = VBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_content.add_child(row)
-	var is_purchased = finance.is_upgrade_purchased(upgrade)
-	var is_unlocked = finance.is_upgrade_unlocked(upgrade)
-	var price = float(upgrade.get("price", 0.0))
-	var button = Button.new()
-	button.custom_minimum_size = Vector2(560, 34)
-	button.add_theme_color_override("font_color", Color.BLACK)
-	if is_purchased and not bool(upgrade.get("repeatable", false)):
-		button.text = str(upgrade.get("name", "")) + " - kúpené"
-		button.disabled = true
-	elif not is_unlocked:
-		button.text = str(upgrade.get("name", "")) + " - zamknuté"
-		button.disabled = true
-	elif finance.current_balance < price:
-		button.text = str(upgrade.get("name", "")) + " - " + finance.format_money(price)
-		button.disabled = true
-	else:
-		button.text = str(upgrade.get("name", "")) + " - " + finance.format_money(price)
-		var upgrade_id = str(upgrade.get("id", ""))
-		button.pressed.connect(func():
-			if finance.buy_global_upgrade(upgrade_id):
-				refresh_current_detail()
-		)
-	row.add_child(button)
-	var description = Label.new()
-	description.text = str(upgrade.get("description", ""))
-	description.custom_minimum_size = Vector2(560, 24)
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.add_theme_color_override("font_color", Color.BLACK)
-	row.add_child(description)
-
-
-func add_detail_button(text: String, callback: Callable):
-	var button = Button.new()
-	button.text = text
-	button.custom_minimum_size = Vector2(220, 34)
-	button.pressed.connect(callback)
-	detail_content.add_child(button)
 
 
 func populate_loan_view():
@@ -609,15 +795,14 @@ func populate_loan_view():
 
 
 func populate_loan_options():
-	var header = HBoxContainer.new()
-	detail_content.add_child(header)
-	for text in ["Pôžička", "Splátka", "Dĺžka"]:
-		header.add_child(create_detail_label(text, Vector2(180, 30), HEADER_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
 	for option in finance.get_loan_options():
 		var button = Button.new()
-		button.text = "%s     %s / mesiac     %d mesiacov" % [finance.format_money(float(option["amount"])), finance.format_money(float(option["payment"])), int(option["months"])]
-		button.custom_minimum_size = Vector2(540, 32)
-		button.add_theme_color_override("font_color", Color.BLACK)
+		var option_payment = finance.get_loan_effective_payment(option) if finance.has_method("get_loan_effective_payment") else float(option["payment"])
+		button.text = "%s     %s / mesiac     %d mesiacov" % [finance.format_money(float(option["amount"])), finance.format_money(option_payment), int(option["months"])]
+		button.custom_minimum_size = Vector2(0, 34)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 12)
+		apply_finance_popup_option_style(button)
 		var loan_data = option.duplicate(true)
 		button.pressed.connect(func(): ask_take_loan(loan_data))
 		detail_content.add_child(button)
@@ -629,13 +814,15 @@ func populate_active_loan(loan: Dictionary):
 	var info = Label.new()
 	info.text = "Ostáva splatiť: " + finance.format_money(remaining)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.add_theme_color_override("font_color", Color.BLACK)
+	info.add_theme_color_override("font_color", Color.WHITE)
 	info.add_theme_font_size_override("font_size", 18)
 	detail_content.add_child(info)
 	var details = Label.new()
-	details.text = "Pôžička: %s | Splátka: %s / mesiac | Dĺžka: %d mesiacov | Celkovo: %s" % [finance.format_money(float(loan["amount"])), finance.format_money(float(loan["payment"])), int(loan["months"]), finance.format_money(float(loan["total"]))]
+	var payment = finance.get_loan_effective_payment(loan) if finance.has_method("get_loan_effective_payment") else float(loan["payment"])
+	var total = finance.get_loan_effective_total(loan) if finance.has_method("get_loan_effective_total") else float(loan["total"])
+	details.text = "Pôžička: %s | Splátka: %s / mesiac | Dĺžka: %d mesiacov | Celkovo: %s" % [finance.format_money(float(loan["amount"])), finance.format_money(payment), int(loan["months"]), finance.format_money(total)]
 	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	details.add_theme_color_override("font_color", Color.BLACK)
+	details.add_theme_color_override("font_color", Color.WHITE)
 	detail_content.add_child(details)
 	var pay_button = Button.new()
 	pay_button.text = "Splatiť"
@@ -686,8 +873,27 @@ func create_detail_label(text: String, min_size: Vector2, bg_color: Color, align
 
 
 func show_finance_view():
-	detail_view.visible = false
-	finance_view.visible = true
+	hide_finance_detail_popup()
+	if detail_view != null:
+		detail_view.visible = false
+	if finance_view != null:
+		finance_view.visible = true
+
+
+func hide_finance_detail_popup():
+	if finance_detail_popup != null:
+		finance_detail_popup.queue_free()
+		finance_detail_popup = null
+	clear_price_control_refs()
+
+
+func clear_price_control_refs():
+	breakfast_price_edit = null
+	breakfast_recommended_label = null
+	dinner_price_edit = null
+	dinner_recommended_label = null
+	room_price_slider = null
+	room_price_label = null
 
 
 func clear_container(container: Node):

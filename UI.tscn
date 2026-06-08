@@ -54,6 +54,7 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Title" type="Label" parent="Root/MainLayout/Screens/CalendarScreen"]
+visible = false
 layout_mode = 2
 text = "Kalendár"
 
@@ -77,6 +78,7 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Title" type="Label" parent="Root/MainLayout/Screens/ReservationsScreen"]
+visible = false
 layout_mode = 2
 text = "Zoznam rezervácií"
 
@@ -100,6 +102,7 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Title" type="Label" parent="Root/MainLayout/Screens/EmployeesScreen"]
+visible = false
 layout_mode = 2
 text = "Oddelenia"
 

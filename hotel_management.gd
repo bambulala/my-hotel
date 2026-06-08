@@ -68,8 +68,10 @@ func setup_debug_panel():
 	content.add_child(title)
 
 	content.add_child(create_debug_button("Add Money +100000", Callable(self, "debug_add_money")))
-	content.add_child(create_debug_button("Unlock All Upgrades", Callable(self, "debug_unlock_all_upgrades")))
 	content.add_child(create_debug_button("Unlock All Rooms", Callable(self, "debug_unlock_all_rooms")))
+	content.add_child(create_debug_button("Unlock Next Floor", Callable(self, "debug_unlock_next_floor")))
+	content.add_child(create_debug_button("Upgrade All Rooms", Callable(self, "debug_upgrade_all_rooms")))
+	content.add_child(create_debug_button("Upgrade All Rooms To Next Level", Callable(self, "debug_upgrade_all_rooms_to_next_level")))
 	content.add_child(create_debug_button("Generate 10 Reservations", Callable(self, "debug_generate_reservations")))
 	content.add_child(create_debug_button("Auto Assign Reservations", Callable(self, "debug_auto_assign_reservations")))
 	content.add_child(create_debug_button("Force Random Event", Callable(self, "debug_force_random_event")))
@@ -119,7 +121,10 @@ func create_debug_button(text: String, callback: Callable, min_size = Vector2(24
 	var button = Button.new()
 	button.text = text
 	button.custom_minimum_size = min_size
-	button.add_theme_color_override("font_color", Color.BLACK)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_focus_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
 	button.pressed.connect(callback)
 	return button
 
@@ -159,9 +164,40 @@ func debug_unlock_all_rooms():
 	var rooms = get_node_or_null("Izby")
 	if rooms != null and rooms.has_method("debug_unlock_all_rooms"):
 		var count = int(rooms.debug_unlock_all_rooms())
+		refresh_ui_after_debug_action()
 		debug_message("Odomknuté izby: " + str(count))
 	else:
 		debug_message("Izby node nenájdený.")
+
+
+func debug_unlock_next_floor():
+	var rooms = get_node_or_null("Izby")
+	if rooms != null and rooms.has_method("debug_unlock_next_floor"):
+		var count = int(rooms.debug_unlock_next_floor())
+		refresh_ui_after_debug_action()
+		debug_message("Odomknuté poschodie, izby: " + str(count))
+	else:
+		debug_message("Izby debug funkcia nenájdená.")
+
+
+func debug_upgrade_all_rooms():
+	var rooms = get_node_or_null("Izby")
+	if rooms != null and rooms.has_method("debug_upgrade_all_unlocked_rooms_to_max_level"):
+		var count = int(rooms.debug_upgrade_all_unlocked_rooms_to_max_level())
+		refresh_ui_after_debug_action()
+		debug_message("Upgrade všetkých odomknutých izieb, kroky: " + str(count))
+	else:
+		debug_message("Izby debug funkcia nenájdená.")
+
+
+func debug_upgrade_all_rooms_to_next_level():
+	var rooms = get_node_or_null("Izby")
+	if rooms != null and rooms.has_method("debug_upgrade_all_unlocked_rooms_to_next_level"):
+		var count = int(rooms.debug_upgrade_all_unlocked_rooms_to_next_level())
+		refresh_ui_after_debug_action()
+		debug_message("Upgrade odomknutých izieb o 1 level: " + str(count))
+	else:
+		debug_message("Izby debug funkcia nenájdená.")
 
 
 func debug_generate_reservations():
@@ -417,6 +453,15 @@ func setup_generator_synchronization():
 		var finance_callable = Callable(self, "_on_generator_source_changed")
 		if not finance.rooms_changed.is_connected(finance_callable):
 			finance.rooms_changed.connect(finance_callable)
+	if finance != null and finance.has_signal("meal_settings_changed"):
+		var meal_callable = Callable(self, "_on_generator_source_changed")
+		if not finance.meal_settings_changed.is_connected(meal_callable):
+			finance.meal_settings_changed.connect(meal_callable)
+	var departments = get_departments_manager()
+	if departments != null and departments.has_signal("department_upgrades_changed"):
+		var departments_callable = Callable(self, "_on_generator_source_changed")
+		if not departments.department_upgrades_changed.is_connected(departments_callable):
+			departments.department_upgrades_changed.connect(departments_callable)
 	sync_generator_context()
 
 
@@ -427,6 +472,7 @@ func _on_generator_source_changed():
 func sync_generator_context():
 	sync_generator_room_offers()
 	sync_generator_daily_reservation_modifiers()
+	sync_generator_meal_settings()
 
 
 func debug_message(text: String):
@@ -550,14 +596,128 @@ func process_housekeeping_for_date(date: int) -> Dictionary:
 	return {"deferred_rooms": 0, "deferred_hours": 0.0, "rooms": []}
 
 
+func process_room_technical_wear_for_night(night_date: int, current_date: int) -> Dictionary:
+	var rooms = get_rooms_manager()
+	if rooms == null or not rooms.has_method("apply_nightly_wear"):
+		return {"worn": [], "low_rooms": [], "newly_closed_rooms": [], "assignment_cleanup": {}}
+	var occupied_rooms = get_occupied_room_numbers_for_night(night_date)
+	var summary = rooms.apply_nightly_wear(occupied_rooms)
+	var closed_rooms = summary.get("newly_closed_rooms", [])
+	if closed_rooms is Array and not closed_rooms.is_empty():
+		var assignment_manager = get_assignment_manager()
+		if assignment_manager != null and assignment_manager.has_method("clear_assignments_for_closed_rooms"):
+			summary["assignment_cleanup"] = assignment_manager.clear_assignments_for_closed_rooms(closed_rooms, current_date)
+		else:
+			summary["assignment_cleanup"] = {}
+	else:
+		summary["assignment_cleanup"] = {}
+	return summary
+
+
+func process_maintenance_for_date(date: int) -> Dictionary:
+	var departments = get_departments_manager()
+	var rooms = get_rooms_manager()
+	if departments != null and departments.has_method("process_maintenance_day"):
+		return departments.process_maintenance_day(date, rooms)
+	return {"maintenance_hours": 0.0, "repair_capacity": 0.0, "repair_used": 0.0, "rooms": []}
+
+
+func get_room_repair_warnings_for_date(date: int) -> Array:
+	var rooms = get_rooms_manager()
+	if rooms != null and rooms.has_method("get_room_repair_warnings"):
+		var d = Time.get_datetime_dict_from_unix_time(date)
+		return rooms.get_room_repair_warnings(int(d["year"]))
+	return []
+
+
+func get_occupied_room_numbers_for_night(night_date: int) -> Array:
+	var reservation_source = get_reservation_source()
+	if reservation_source == null or not ("all_reservations" in reservation_source):
+		return []
+	var occupied_rooms = []
+	for reservation in reservation_source.all_reservations:
+		if not (reservation is Dictionary):
+			continue
+		if str(reservation.get("status", "")) == "rejected_today":
+			continue
+		var stay = reservation.get("stay", {})
+		var arrival = int(stay.get("arrival", 0))
+		var departure = int(stay.get("departure", 0))
+		if arrival <= night_date and night_date < departure:
+			for room_number in get_reservation_assigned_room_numbers(reservation):
+				if not occupied_rooms.has(int(room_number)):
+					occupied_rooms.append(int(room_number))
+	return occupied_rooms
+
+
+func get_reservation_assigned_room_numbers(reservation: Dictionary) -> Array:
+	var assignment_manager = get_assignment_manager()
+	if assignment_manager != null and assignment_manager.has_method("get_assigned_room_numbers"):
+		return assignment_manager.get_assigned_room_numbers(reservation)
+	var result = []
+	for room in reservation.get("assigned_rooms", []):
+		result.append(int(room.get("number", 0)) if room is Dictionary else int(room))
+	return result
+
+
 func process_departures_for_date(date: int) -> Dictionary:
 	var reservation_source = get_reservation_source()
 	if reservation_source == null or not reservation_source.has_method("process_departures_for_date"):
 		return {"count": 0, "earned": 0.0, "reviews": 0}
 	var summary = reservation_source.process_departures_for_date(date, Callable(self, "get_total_reservation_price"), Callable(self, "maybe_create_guest_review"))
+	var finance = get_finance_manager()
+	if finance != null and finance.has_method("record_departed_reservations"):
+		finance.record_departed_reservations(summary.get("reservations", []))
 	recalculate_average_hotel_rating()
 	print("hotel manager debug: odubytovane dnes: ", int(summary.get("count", 0)), ", recenzie: ", int(summary.get("reviews", 0)), ", zarobene: ", float(summary.get("earned", 0.0)))
 	return summary
+
+
+func record_kitchen_expense_for_date(date: int) -> float:
+	var finance = get_finance_manager()
+	var reservation_source = get_reservation_source()
+	if finance == null or reservation_source == null:
+		return 0.0
+	if not finance.has_method("record_kitchen_expense_for_date") or not ("all_reservations" in reservation_source):
+		return 0.0
+	return float(finance.record_kitchen_expense_for_date(date, reservation_source.all_reservations))
+
+
+func process_daily_extras_for_date(date: int) -> Dictionary:
+	var departments = get_departments_manager()
+	if departments == null or not departments.has_method("process_daily_extras"):
+		return {}
+	var summary = departments.process_daily_extras(date)
+	var external_revenue = float(summary.get("external_revenue", 0.0))
+	var finance = get_finance_manager()
+	if bool(summary.get("newly_processed", false)) and external_revenue > 0.0 and finance != null and finance.has_method("add_external_revenue"):
+		finance.add_external_revenue(external_revenue)
+	return summary
+
+
+func process_wellness_for_date(date: int) -> Dictionary:
+	var departments = get_departments_manager()
+	if departments != null and departments.has_method("process_wellness_day"):
+		return departments.process_wellness_day(date)
+	return {}
+
+
+func get_operations_daily_effect(date: int) -> Dictionary:
+	var departments = get_departments_manager()
+	if departments != null and departments.has_method("get_operations_daily_effect"):
+		return departments.get_operations_daily_effect(date)
+	return {
+		"operations_managers": 0,
+		"satisfied_operations_managers": 0,
+		"profit_multiplier": 1.0,
+		"review_rating_bonus": 0.0,
+		"resignation_chance_multiplier": 1.0,
+		"prevent_resignations": false
+	}
+
+
+func get_operations_review_rating_bonus(date: int) -> float:
+	return float(get_operations_daily_effect(date).get("review_rating_bonus", 0.0))
 
 
 func update_reservation_day_statuses(today: int):
@@ -589,14 +749,32 @@ func maybe_create_guest_review(reservation: Dictionary) -> bool:
 	var requirements_fulfilled = true
 	if has_requirements and assignment_manager != null and assignment_manager.has_method("reservation_requirements_fulfilled"):
 		requirements_fulfilled = bool(assignment_manager.reservation_requirements_fulfilled(reservation))
-	return bool(ratings.maybe_create_guest_review(reservation, has_requirements, requirements_fulfilled))
+	var departure_date = int(reservation.get("stay", {}).get("departure", Datum.get_timestamp()))
+	var operations_bonus = get_operations_review_rating_bonus(departure_date)
+	var stay_penalty = float(reservation.get("rating_penalty", 0.0))
+	return bool(ratings.maybe_create_guest_review(reservation, has_requirements, requirements_fulfilled, operations_bonus - stay_penalty))
 func recalculate_average_hotel_rating() -> float:
 	var ratings = get_ratings_manager()
 	var reservation_source = get_reservation_source()
 	var reservations = reservation_source.all_reservations if reservation_source != null and "all_reservations" in reservation_source else []
 	if ratings != null and ratings.has_method("recalculate_from_reservations"):
-		return float(ratings.recalculate_from_reservations(reservations))
+		var old_rating = float(ratings.get_average_hotel_rating()) if ratings.has_method("get_average_hotel_rating") else 1.0
+		var new_rating = float(ratings.recalculate_from_reservations(reservations))
+		apply_director_hotel_rating_change(old_rating, new_rating)
+		return new_rating
 	return 1.0
+
+
+func apply_director_hotel_rating_change(old_rating: float, new_rating: float):
+	var employees = get_employees_manager()
+	if employees != null and employees.has_method("apply_director_hotel_rating_change"):
+		employees.apply_director_hotel_rating_change(old_rating, new_rating)
+
+
+func apply_director_month_profit_satisfaction(finance_month_data: Dictionary):
+	var employees = get_employees_manager()
+	if employees != null and employees.has_method("apply_director_month_profit_satisfaction"):
+		employees.apply_director_month_profit_satisfaction(finance_month_data)
 
 
 func get_average_hotel_rating() -> float:
@@ -653,6 +831,16 @@ func sync_generator_daily_reservation_modifiers():
 	var final_percent = calculate_reservation_demand_percent(price_multiplier, rating)
 	generator.set_daily_reservation_modifiers(range_multiplier, final_percent)
 	print("hotel manager debug: denný dopyt rezervácií synchronizovaný, reklama x", range_multiplier, ", cena x", price_multiplier, ", hodnotenie ", rating, ", percento ", final_percent)
+
+
+func sync_generator_meal_settings():
+	var generator = get_generator()
+	var finance = get_finance_manager()
+	if generator == null or finance == null:
+		return
+	if not generator.has_method("set_meal_settings") or not finance.has_method("get_meal_generation_settings"):
+		return
+	generator.set_meal_settings(finance.get_meal_generation_settings())
 
 
 func calculate_reservation_demand_percent(price_multiplier: float, rating: float) -> float:
@@ -743,14 +931,26 @@ func process_next_day(ui):
 	var new_date = Datum.get_timestamp()
 	print("hotel manager debug: dalsi den ", old_date, " -> ", new_date)
 
+	var technical_summary = process_room_technical_wear_for_night(old_date, new_date)
 	sync_department_reservations()
+	var operations_effect = get_operations_daily_effect(new_date)
+	var employee_daily_summary = {}
 	var employees_for_day = get_employees_manager()
 	if employees_for_day != null and employees_for_day.has_method("evaluate_all_employee_daily_satisfaction_for_day"):
-		employees_for_day.evaluate_all_employee_daily_satisfaction_for_day(new_date)
+		employee_daily_summary = employees_for_day.evaluate_all_employee_daily_satisfaction_for_day(
+			new_date,
+			float(operations_effect.get("resignation_chance_multiplier", 1.0)),
+			bool(operations_effect.get("prevent_resignations", false))
+		)
+	var maintenance_summary = process_maintenance_for_date(new_date)
+	var room_repair_warnings = get_room_repair_warnings_for_date(new_date)
 	var housekeeping_summary = process_housekeeping_for_date(new_date)
 	var departure_summary = process_departures_for_date(new_date)
 	var arrivals = process_arrivals_for_date(new_date)
 	update_reservation_day_statuses(new_date)
+	var wellness_summary = process_wellness_for_date(new_date)
+	var extras_summary = process_daily_extras_for_date(new_date)
+	var kitchen_expense = record_kitchen_expense_for_date(new_date)
 	if arrivals > 0:
 		print("hotel manager debug: ubytovane rezervacie dnes: ", arrivals)
 	var old_removed_count = 0
@@ -760,8 +960,13 @@ func process_next_day(ui):
 		var employees = get_employees_manager()
 		if employees != null and employees.has_method("close_previous_month"):
 			employees.close_previous_month(new_date)
+		var sealed_finance_month = {}
 		if finance != null and finance.has_method("seal_previous_month"):
-			finance.seal_previous_month(new_date)
+			sealed_finance_month = finance.seal_previous_month(new_date)
+		if not sealed_finance_month.is_empty():
+			apply_director_month_profit_satisfaction(sealed_finance_month)
+		if employees != null and employees.has_method("purge_employees_after_month_close"):
+			employees.purge_employees_after_month_close(new_date)
 		old_removed_count = remove_old_checked_out_reservations(new_date)
 	if old_removed_count > 0:
 		print("hotel manager debug: zmazane stare odidene rezervacie: ", old_removed_count)
@@ -795,6 +1000,14 @@ func process_next_day(ui):
 		"rejected_removed": removed_count,
 		"old_removed": old_removed_count,
 		"month_closed": month_closed,
+		"kitchen_expense": kitchen_expense,
+		"wellness": wellness_summary,
+		"extras": extras_summary,
+		"operations": operations_effect,
+		"employee_daily": employee_daily_summary,
+		"room_technical": technical_summary,
+		"maintenance": maintenance_summary,
+		"room_repair_warnings": room_repair_warnings,
 		"housekeeping_deferred_rooms": int(housekeeping_summary.get("deferred_rooms", 0)),
 		"housekeeping_deferred_hours": float(housekeeping_summary.get("deferred_hours", 0.0)),
 		"events": []

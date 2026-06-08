@@ -74,12 +74,8 @@ func get_calendar_start_date(today: int, reservations: Array) -> int:
 
 func build_day_entry(timestamp: int) -> Dictionary:
 	var d = Time.get_datetime_dict_from_unix_time(timestamp)
-	var weekday = get_weekday_short(int(d["weekday"]))
 	var holiday = is_holiday(timestamp)
 	var is_today = timestamp == Datum.get_timestamp()
-	var header = weekday
-	if holiday:
-		header = "sv " + weekday
 	return {
 		"timestamp": timestamp,
 		"date": "%02d.%02d.%04d" % [d["day"], d["month"], d["year"]],
@@ -87,8 +83,6 @@ func build_day_entry(timestamp: int) -> Dictionary:
 		"day": int(d["day"]),
 		"month": int(d["month"]),
 		"year": int(d["year"]),
-		"header": header,
-		"weekday": weekday,
 		"weekday_num": int(d["weekday"]),
 		"is_holiday": holiday,
 		"is_today": is_today
@@ -123,26 +117,6 @@ func ensure_easter_days_for_year(year: int):
 		easter_days_by_year[year] = Datum.easter_days.duplicate(true)
 	elif Datum.has_method("generate_easter_dates"):
 		easter_days_by_year[year] = Datum.generate_easter_dates(year)
-
-
-func get_weekday_short(weekday: int) -> String:
-	match weekday:
-		0:
-			return "ne"
-		1:
-			return "po"
-		2:
-			return "ut"
-		3:
-			return "str"
-		4:
-			return "stv"
-		5:
-			return "pi"
-		6:
-			return "so"
-		_:
-			return "?"
 
 
 func get_day_index(timestamp: int) -> int:

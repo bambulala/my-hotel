@@ -1,10 +1,15 @@
 extends Node
 
 const SECTION_ID = "Reštaurácia a bar"
+const DEFAULT_WAITER_BREAKFAST_MINUTES = 20.0
+const DEFAULT_WAITER_DINNER_MINUTES = 40.0
+const WAITER_WORKLOAD_POSITIONS = ["vrchný čašník", "čašník", "brigádnik čašník"]
 
 var oddelenia = null
 var zamestnanci = null
 var reservations = []
+var waiter_breakfast_minutes = DEFAULT_WAITER_BREAKFAST_MINUTES
+var waiter_dinner_minutes = DEFAULT_WAITER_DINNER_MINUTES
 
 
 func setup(owner, employee_manager):
@@ -52,9 +57,117 @@ func get_assigned_room_numbers(reservation: Dictionary) -> Array:
 	return result
 
 
-func get_workload_status(_timestamp: int) -> Dictionary:
+func get_workload_status(timestamp: int) -> Dictionary:
+	var waiter = get_waiter_workload_status(timestamp)
+	var bar = get_bar_workload_status(timestamp)
+	var messages = []
+	if not bool(waiter.get("covered", true)):
+		var slots = waiter.get("slots", {})
+		var missing = []
+		if slots is Dictionary:
+			var am = slots.get("am", {})
+			var pm = slots.get("pm", {})
+			if am is Dictionary and not bool(am.get("covered", true)):
+				missing.append("raňajky " + format_hours(float(am.get("remaining", 0.0))))
+			if pm is Dictionary and not bool(pm.get("covered", true)):
+				missing.append("večere " + format_hours(float(pm.get("remaining", 0.0))))
+		messages.append("Reštaurácia a bar - čašníci: chýba " + ", ".join(missing))
+	return {
+		"text": str(waiter.get("text", "")),
+		"remaining": float(waiter.get("remaining", 0.0)),
+		"covered": bool(waiter.get("covered", true)),
+		"needed": float(waiter.get("needed", 0.0)),
+		"scheduled": float(waiter.get("scheduled", 0.0)),
+		"slots": waiter.get("slots", {}),
+		"rows": {
+			"waiters": waiter,
+			"bar": bar
+		},
+		"messages": messages
+	}
+
+
+func get_waiter_workload_status(timestamp: int) -> Dictionary:
+	var counts = get_meal_counts(timestamp)
+	var breakfast = int(counts.get("breakfast", 0))
+	var dinner = int(counts.get("dinner", 0))
+	var breakfast_status = get_waiter_slot_status(timestamp, "am", breakfast, waiter_breakfast_minutes, "raňajky")
+	var dinner_status = get_waiter_slot_status(timestamp, "pm", dinner, waiter_dinner_minutes, "večere")
+	return {
+		"text": "",
+		"remaining": float(breakfast_status.get("remaining", 0.0)) + float(dinner_status.get("remaining", 0.0)),
+		"covered": bool(breakfast_status.get("covered", true)) and bool(dinner_status.get("covered", true)),
+		"needed": float(breakfast_status.get("needed", 0.0)) + float(dinner_status.get("needed", 0.0)),
+		"scheduled": float(breakfast_status.get("scheduled", 0.0)) + float(dinner_status.get("scheduled", 0.0)),
+		"slots": {
+			"am": breakfast_status,
+			"pm": dinner_status
+		}
+	}
+
+
+func get_waiter_slot_status(timestamp: int, slot: String, meal_count: int, minutes_per_meal: float, label: String) -> Dictionary:
+	var needed = float(meal_count) * minutes_per_meal / 60.0
+	var scheduled = get_scheduled_waiter_hours_for_slot(timestamp, slot)
+	var remaining = max(needed - scheduled, 0.0)
+	var covered = remaining <= 0.001
+	return {
+		"text": "ok" if covered else format_hours(remaining),
+		"remaining": remaining,
+		"covered": covered,
+		"needed": needed,
+		"scheduled": scheduled,
+		"meal_count": meal_count,
+		"tooltip": label + ": potrebné " + format_hours(needed) + ", naplánované " + format_hours(scheduled),
+		"text_color": Color(0.0, 0.42, 0.08) if covered else Color.BLACK
+	}
+
+
+func get_scheduled_waiter_hours_for_slot(timestamp: int, slot: String) -> float:
+	if zamestnanci == null:
+		return 0.0
+	var total = 0.0
+	for employee in zamestnanci.get_employees(SECTION_ID):
+		var employee_id = str(employee.get("id", ""))
+		if zamestnanci.has_method("is_employee_active_on_date") and not bool(zamestnanci.is_employee_active_on_date(SECTION_ID, employee_id, timestamp)):
+			continue
+		if not WAITER_WORKLOAD_POSITIONS.has(str(employee.get("position", ""))):
+			continue
+		if zamestnanci.has_method("get_shift_hours_slot"):
+			total += float(zamestnanci.get_shift_hours_slot(SECTION_ID, employee_id, timestamp, slot))
+	return total
+
+
+func get_bar_workload_status(timestamp: int) -> Dictionary:
+	if oddelenia != null and oddelenia.has_method("get_bar_workload_status"):
+		return oddelenia.get_bar_workload_status(timestamp)
 	return {"text": "", "remaining": 0.0, "covered": true, "needed": 0.0, "scheduled": 0.0}
 
 
+func format_hours(hours: float) -> String:
+	if zamestnanci != null and zamestnanci.has_method("format_hours"):
+		return str(zamestnanci.format_hours(hours))
+	var rounded = round(hours * 10.0) / 10.0
+	if is_equal_approx(rounded, round(rounded)):
+		return str(int(round(rounded)))
+	return "%.1f" % rounded
+
+
 func apply_upgrade_effect(effect: Dictionary):
-	print("oddelenia reštaurácia a bar debug: efekt vylepšenia pripravený: ", effect)
+	var effect_type = str(effect.get("type", ""))
+	var value = float(effect.get("value", 0.0))
+	match effect_type:
+		"waiter_breakfast_minutes_set":
+			waiter_breakfast_minutes = max(value, 0.0)
+		"waiter_breakfast_minutes_delta":
+			waiter_breakfast_minutes = max(waiter_breakfast_minutes + value, 0.0)
+		"waiter_breakfast_minutes_multiplier":
+			waiter_breakfast_minutes = max(waiter_breakfast_minutes * value, 0.0)
+		"waiter_dinner_minutes_set":
+			waiter_dinner_minutes = max(value, 0.0)
+		"waiter_dinner_minutes_delta":
+			waiter_dinner_minutes = max(waiter_dinner_minutes + value, 0.0)
+		"waiter_dinner_minutes_multiplier":
+			waiter_dinner_minutes = max(waiter_dinner_minutes * value, 0.0)
+		_:
+			print("oddelenia reštaurácia a bar debug: efekt vylepšenia pripravený: ", effect)

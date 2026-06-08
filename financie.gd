@@ -2,6 +2,7 @@ extends Control
 
 signal balance_changed(value)
 signal rooms_changed
+signal meal_settings_changed
 
 const INITIAL_BALANCE = 50000.0
 const FINANCE_START_YEAR = 2000
@@ -11,6 +12,20 @@ const ROOM_NIGHT_FIXED_COST = 2.0
 const ENERGY_COST = 1000.0
 const SEASONAL_MULTIPLIER = 0.7
 const TAX_RATE = 0.15
+const KITCHEN_COST_RATE = 0.35
+const MEAL_PRICE_ANNUAL_GROWTH = 1.073
+const MEAL_PRICE_MIN_RATIO = 0.0
+const MEAL_PRICE_MAX_RATIO = 2.0
+const MEAL_DEMAND_TOP_BASE = 0.50
+const MEAL_DEMAND_UPGRADE_STEP = 0.10
+const MEAL_DEMAND_ROW_STEP = 0.03
+const MEAL_DEMAND_MIN_RATIO_PERCENT = 50.0
+const MEAL_DEMAND_RATIO_STEP = 5.0
+const MEAL_DEMAND_MAX_UPGRADE_LEVEL = 12
+const MEAL_BASE_RECOMMENDED_PRICES = {
+	"breakfast": 2.0,
+	"dinner": 4.0
+}
 const LOAN_OPTIONS = [
 	{"amount": 10000.0, "payment": 450.0, "months": 24, "total": 10800.0},
 	{"amount": 25000.0, "payment": 780.0, "months": 36, "total": 28000.0},
@@ -25,20 +40,28 @@ const LOAN_OPTIONS = [
 ]
 var reservation_source
 var rooms_manager
-var upgrades_manager
 var advertisement_manager
 var employees_manager
+var departments_manager
 var reservations = []
 var current_balance = INITIAL_BALANCE
 var room_price_step = 2
+var meal_prices = {
+	"breakfast": 2.0,
+	"dinner": 4.0
+}
 var loans = []
 var bankruptcy_warning_active = false
 var monthly_investments = {}
 var monthly_random_expenses = {}
 var monthly_advertising_expenses = {}
 var monthly_debug_grants = {}
-var archived_monthly_accommodation_revenue = {}
-var archived_monthly_room_night_expense = {}
+var monthly_accommodation_revenue = {}
+var monthly_external_revenue = {}
+var monthly_room_night_expense = {}
+var monthly_kitchen_expense = {}
+var recorded_departure_reservation_ids = {}
+var recorded_kitchen_days = {}
 var sealed_month_data = {}
 var finance_ui
 
@@ -52,17 +75,13 @@ func _ready():
 func setup_data_sources():
 	reservation_source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
 	rooms_manager = get_node_or_null("/root/HotelManagement/Izby")
-	upgrades_manager = get_node_or_null("/root/HotelManagement/Vylepsenia")
 	advertisement_manager = get_node_or_null("/root/HotelManagement/Reklama")
 	employees_manager = get_node_or_null("/root/HotelManagement/Zamestnanci")
+	departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
 	if rooms_manager != null and rooms_manager.has_signal("rooms_changed"):
 		var rooms_callable = Callable(self, "_on_rooms_manager_changed")
 		if not rooms_manager.rooms_changed.is_connected(rooms_callable):
 			rooms_manager.rooms_changed.connect(rooms_callable)
-	if upgrades_manager != null and upgrades_manager.has_signal("upgrades_changed"):
-		var upgrades_callable = Callable(self, "_on_upgrades_changed")
-		if not upgrades_manager.upgrades_changed.is_connected(upgrades_callable):
-			upgrades_manager.upgrades_changed.connect(upgrades_callable)
 	if reservation_source != null and "all_reservations" in reservation_source:
 		reservations = reservation_source.all_reservations
 		print("financie debug: načítané rezervácie: ", reservations.size())
@@ -142,18 +161,18 @@ func calculate_month_finance_data(year: int, month: int, running_balance: float)
 	var income_external = round_money(calculate_external_revenue(year, month))
 	var loans_and_grants = round_money(calculate_loan_income(year, month))
 	var room_night_expense = round_money(calculate_room_night_expense(year, month))
-	var kitchen = 0.0
+	var kitchen = round_money(calculate_kitchen_expense(year, month))
 	var investments = round_money(get_monthly_investment(year, month))
 	var advertising = round_money(get_monthly_advertising(year, month))
 	var random_expense = round_money(get_monthly_random_expense(year, month))
-	var energy = ENERGY_COST
+	var energy = round_money(ENERGY_COST * get_maintenance_energy_multiplier())
 	var salaries = round_money(calculate_employee_salaries(year, month))
-	var contributions = round_money(calculate_employee_contributions(year, month))
+	var contributions = round_money(calculate_employee_contributions(year, month) * get_economy_contribution_multiplier())
 	var seasonal = round_money(energy * SEASONAL_MULTIPLIER) if is_heating_season(month) else 0.0
-	var taxes = round_money((income_accommodation + income_external) * TAX_RATE)
+	var taxes = round_money((income_accommodation + income_external) * TAX_RATE * get_economy_tax_multiplier())
 	var repayments = round_money(calculate_loan_repayments(year, month))
-	var immediate_profit = round_money(income_accommodation + income_external + loans_and_grants - room_night_expense - kitchen - investments - advertising - random_expense)
-	var deferred_expenses = round_money(energy + salaries + contributions + seasonal + taxes + repayments)
+	var immediate_profit = round_money(income_accommodation + income_external + loans_and_grants - room_night_expense - investments - advertising - random_expense)
+	var deferred_expenses = round_money(energy + kitchen + salaries + contributions + seasonal + taxes + repayments)
 	var actual_balance = round_money(running_balance + immediate_profit)
 	var net_profit = round_money(immediate_profit - deferred_expenses)
 	var closing_balance = round_money(actual_balance - deferred_expenses)
@@ -182,23 +201,24 @@ func calculate_month_finance_data(year: int, month: int, running_balance: float)
 	}
 
 
-func seal_previous_month(current_date: int):
+func seal_previous_month(current_date: int) -> Dictionary:
 	var previous_month_date = shift_months_from_timestamp(current_date, -1)
 	var d = Time.get_datetime_dict_from_unix_time(previous_month_date)
-	seal_month(int(d["year"]), int(d["month"]))
+	return seal_month(int(d["year"]), int(d["month"]))
 
 
-func seal_month(year: int, month: int):
+func seal_month(year: int, month: int) -> Dictionary:
 	var key = get_month_key(year, month)
 	if sealed_month_data.has(key):
-		return
+		return sealed_month_data[key].duplicate(true)
 	var month_data = build_finance_data_until(year, month)
 	if month_data.is_empty():
-		return
+		return {}
 	var sealed = month_data[month_data.size() - 1].duplicate(true)
 	sealed["sealed"] = true
 	sealed_month_data[key] = sealed
 	print("financie debug: zapečatený mesiac ", get_month_header(sealed), ", zostatok ", format_money(float(sealed["closing_balance"])))
+	return sealed.duplicate(true)
 
 
 
@@ -208,14 +228,11 @@ func seal_month(year: int, month: int):
 
 
 func calculate_accommodation_revenue(year: int, month: int) -> float:
-	var total = get_archived_monthly_accommodation_revenue(year, month)
-	for reservation in get_month_departures(year, month):
-		total += float(reservation.get("prices", {}).get("total", 0.0))
-	return total
+	return get_monthly_accommodation_revenue(year, month)
 
 
 func calculate_external_revenue(year: int, month: int) -> float:
-	return 0.0
+	return get_monthly_external_revenue(year, month)
 
 
 func calculate_employee_salaries(year: int, month: int) -> float:
@@ -232,39 +249,135 @@ func calculate_employee_contributions(year: int, month: int) -> float:
 	return 0.0
 
 
+func get_economy_effect() -> Dictionary:
+	if departments_manager == null:
+		departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
+	if departments_manager != null and departments_manager.has_method("get_economy_effect"):
+		return departments_manager.get_economy_effect()
+	return {}
+
+
+func get_economy_tax_multiplier() -> float:
+	return float(get_economy_effect().get("tax_multiplier", 1.0))
+
+
+func get_economy_contribution_multiplier() -> float:
+	return float(get_economy_effect().get("contribution_multiplier", 1.0))
+
+
+func get_economy_loan_interest_multiplier() -> float:
+	return float(get_economy_effect().get("loan_interest_multiplier", 1.0))
+
+
+func get_maintenance_effect() -> Dictionary:
+	if departments_manager == null:
+		departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
+	if departments_manager != null and departments_manager.has_method("get_maintenance_effect"):
+		return departments_manager.get_maintenance_effect()
+	return {}
+
+
+func get_maintenance_energy_multiplier() -> float:
+	return float(get_maintenance_effect().get("energy_multiplier", 1.0))
+
+
 func calculate_room_night_expense(year: int, month: int) -> float:
-	var total = get_archived_monthly_room_night_expense(year, month)
-	for reservation in get_month_departures(year, month):
-		var room_count = max(get_reservation_room_count(reservation), 1)
-		var nights = int(reservation.get("stay", {}).get("nights", 0))
-		total += calculate_single_room_night_expense(room_count, nights)
-	return total
+	return get_monthly_room_night_expense(year, month)
 
 
 func calculate_single_room_night_expense(room_count: int, nights: int) -> float:
 	return max(nights - 1, 0) * room_count * ROOM_NIGHT_VARIABLE_COST + ROOM_NIGHT_FIXED_COST
 
 
-func archive_departed_reservations_for_finances(reservations_to_archive: Array):
-	for reservation in reservations_to_archive:
-		var departure = int(reservation.get("stay", {}).get("departure", 0))
-		if departure <= 0:
+func record_departed_reservations(reservations_to_record: Array) -> Dictionary:
+	var accommodation = 0.0
+	var room_nights = 0.0
+	var recorded_count = 0
+	for reservation in reservations_to_record:
+		var reservation_id = int(reservation.get("id", -1))
+		if reservation_id >= 0 and recorded_departure_reservation_ids.has(reservation_id):
 			continue
+		var departure = int(reservation.get("stay", {}).get("departure", Datum.get_timestamp()))
 		var d = Time.get_datetime_dict_from_unix_time(departure)
-		var key = get_month_key(int(d["year"]), int(d["month"]))
-		archived_monthly_accommodation_revenue[key] = float(archived_monthly_accommodation_revenue.get(key, 0.0)) + float(reservation.get("prices", {}).get("total", 0.0))
+		var year = int(d["year"])
+		var month = int(d["month"])
+		var key = get_month_key(year, month)
+		var reservation_total = round_money(float(reservation.get("prices", {}).get("total", 0.0)))
 		var room_count = max(get_reservation_room_count(reservation), 1)
 		var nights = int(reservation.get("stay", {}).get("nights", 0))
-		archived_monthly_room_night_expense[key] = float(archived_monthly_room_night_expense.get(key, 0.0)) + calculate_single_room_night_expense(room_count, nights)
-	print("financie debug: archivované staré rezervácie: ", reservations_to_archive.size())
+		var room_night_cost = round_money(calculate_single_room_night_expense(room_count, nights))
+		monthly_accommodation_revenue[key] = round_money(float(monthly_accommodation_revenue.get(key, 0.0)) + reservation_total)
+		monthly_room_night_expense[key] = round_money(float(monthly_room_night_expense.get(key, 0.0)) + room_night_cost)
+		if reservation_id >= 0:
+			recorded_departure_reservation_ids[reservation_id] = true
+		accommodation += reservation_total
+		room_nights += room_night_cost
+		recorded_count += 1
+	return {
+		"count": recorded_count,
+		"accommodation": round_money(accommodation),
+		"room_night_expense": round_money(room_nights)
+	}
 
 
-func get_archived_monthly_accommodation_revenue(year: int, month: int) -> float:
-	return float(archived_monthly_accommodation_revenue.get(get_month_key(year, month), 0.0))
+func record_kitchen_expense_for_date(date: int, source_reservations: Array) -> float:
+	var day_key = get_day_key(date)
+	if recorded_kitchen_days.has(day_key):
+		return 0.0
+	var meal_revenue = calculate_meal_revenue_for_date(date, source_reservations)
+	var expense = round_money(meal_revenue * KITCHEN_COST_RATE)
+	var d = Time.get_datetime_dict_from_unix_time(date)
+	var month_key = get_month_key(int(d["year"]), int(d["month"]))
+	monthly_kitchen_expense[month_key] = round_money(float(monthly_kitchen_expense.get(month_key, 0.0)) + expense)
+	recorded_kitchen_days[day_key] = true
+	return expense
 
 
-func get_archived_monthly_room_night_expense(year: int, month: int) -> float:
-	return float(archived_monthly_room_night_expense.get(get_month_key(year, month), 0.0))
+func calculate_meal_revenue_for_date(date: int, source_reservations: Array) -> float:
+	var total = 0.0
+	for reservation in source_reservations:
+		if not is_countable_food_reservation(reservation):
+			continue
+		total += get_reservation_meal_price_for_date(reservation, "breakfast", date)
+		total += get_reservation_meal_price_for_date(reservation, "dinner", date)
+	return round_money(total)
+
+
+func calculate_kitchen_expense(year: int, month: int) -> float:
+	return get_monthly_kitchen_expense(year, month)
+
+
+func get_reservation_meal_price_for_date(reservation: Dictionary, meal_id: String, timestamp: int) -> float:
+	var services = reservation.get("services", {})
+	var meal = services.get(meal_id, {}) if services is Dictionary else {}
+	if not (meal is Dictionary) or not bool(meal.get("selected", false)):
+		return 0.0
+	if not is_meal_served_on_date(reservation, meal_id, timestamp):
+		return 0.0
+	var guest_count = int(reservation.get("stay", {}).get("guest_count", 0))
+	return round_money(float(meal.get("price_per_person_per_night", 0.0)) * guest_count)
+
+
+func is_meal_served_on_date(reservation: Dictionary, meal_id: String, timestamp: int) -> bool:
+	var stay = reservation.get("stay", {})
+	var arrival = int(stay.get("arrival", 0))
+	var departure = int(stay.get("departure", 0))
+	if meal_id == "breakfast":
+		return timestamp > arrival and timestamp <= departure
+	if meal_id == "dinner":
+		return timestamp >= arrival and timestamp < departure
+	return false
+
+
+func is_countable_food_reservation(reservation: Dictionary) -> bool:
+	var status = str(reservation.get("status", ""))
+	if status in ["new", "partial", "rejected_today"]:
+		return false
+	return reservation.get("assigned_rooms", []).size() > 0
+
+
+func archive_departed_reservations_for_finances(reservations_to_archive: Array):
+	print("financie debug: staré rezervácie vymazané z aktívneho zoznamu, financie už sú v mesačných súčtoch: ", reservations_to_archive.size())
 
 
 func calculate_loan_income(year: int, month: int) -> float:
@@ -289,7 +402,7 @@ func calculate_loan_repayments(year: int, month: int) -> float:
 		if prepaid_index >= 0 and current_index >= prepaid_index:
 			continue
 		if current_index <= start_index + int(loan["months"]):
-			total += min(float(loan["payment"]), get_loan_remaining_before_month(loan, year, month))
+			total += min(get_loan_effective_payment(loan), get_loan_remaining_before_month(loan, year, month))
 	return total
 
 
@@ -303,6 +416,22 @@ func get_monthly_advertising(year: int, month: int) -> float:
 
 func get_monthly_debug_grant(year: int, month: int) -> float:
 	return float(monthly_debug_grants.get(get_month_key(year, month), 0.0))
+
+
+func get_monthly_accommodation_revenue(year: int, month: int) -> float:
+	return float(monthly_accommodation_revenue.get(get_month_key(year, month), 0.0))
+
+
+func get_monthly_external_revenue(year: int, month: int) -> float:
+	return float(monthly_external_revenue.get(get_month_key(year, month), 0.0))
+
+
+func get_monthly_room_night_expense(year: int, month: int) -> float:
+	return float(monthly_room_night_expense.get(get_month_key(year, month), 0.0))
+
+
+func get_monthly_kitchen_expense(year: int, month: int) -> float:
+	return float(monthly_kitchen_expense.get(get_month_key(year, month), 0.0))
 
 
 func get_monthly_random_expense(year: int, month: int) -> float:
@@ -325,6 +454,13 @@ func add_random_expense(value: float):
 	var d = Datum.get_date_dict()
 	var key = get_month_key(int(d["year"]), int(d["month"]))
 	monthly_random_expenses[key] = float(monthly_random_expenses.get(key, 0.0)) + value
+	refresh_finances()
+
+
+func add_external_revenue(value: float):
+	var d = Datum.get_date_dict()
+	var key = get_month_key(int(d["year"]), int(d["month"]))
+	monthly_external_revenue[key] = round_money(float(monthly_external_revenue.get(key, 0.0)) + value)
 	refresh_finances()
 
 
@@ -378,6 +514,11 @@ func get_month_key(year: int, month: int) -> String:
 	return str(year) + "-" + str(month)
 
 
+func get_day_key(timestamp: int) -> String:
+	var d = Time.get_datetime_dict_from_unix_time(timestamp)
+	return "%04d-%02d-%02d" % [int(d["year"]), int(d["month"]), int(d["day"])]
+
+
 func get_year_from_month_index(month_index: int) -> int:
 	return int(floor(float(month_index - 1) / 12.0))
 
@@ -399,21 +540,6 @@ func shift_months_from_timestamp(timestamp: int, month_delta: int) -> int:
 		"minute": 0,
 		"second": 0
 	})
-
-
-func get_month_departures(year: int, month: int) -> Array:
-	var result = []
-	var today = Datum.get_timestamp()
-	for reservation in reservations:
-		if str(reservation.get("status", "")) == "rejected_today":
-			continue
-		var departure = int(reservation.get("stay", {}).get("departure", 0))
-		if departure > today:
-			continue
-		var d = Time.get_datetime_dict_from_unix_time(departure)
-		if int(d["year"]) == year and int(d["month"]) == month:
-			result.append(reservation)
-	return result
 
 
 func get_reservation_room_count(reservation: Dictionary) -> int:
@@ -455,26 +581,38 @@ func get_loan_remaining_total(loan: Dictionary, year: int, month: int) -> float:
 	if loan.get("prepaid", false):
 		return 0.0
 	var paid = get_loan_paid_before_or_in_month(loan, year, month)
-	return max(float(loan["total"]) - paid, 0.0)
+	return max(get_loan_effective_total(loan) - paid, 0.0)
 
 
 func get_loan_remaining_before_month(loan: Dictionary, year: int, month: int) -> float:
 	var paid = get_loan_paid_before_month(loan, year, month)
-	return max(float(loan["total"]) - paid, 0.0)
+	return max(get_loan_effective_total(loan) - paid, 0.0)
 
 
 func get_loan_paid_before_or_in_month(loan: Dictionary, year: int, month: int) -> float:
 	var start_index = get_month_index(int(loan["start_year"]), int(loan["start_month"]))
 	var current_index = get_month_index(year, month)
 	var paid_months = clamp(current_index - start_index, 0, int(loan["months"]))
-	return min(float(loan["total"]), paid_months * float(loan["payment"]))
+	return min(get_loan_effective_total(loan), paid_months * get_loan_effective_payment(loan))
 
 
 func get_loan_paid_before_month(loan: Dictionary, year: int, month: int) -> float:
 	var start_index = get_month_index(int(loan["start_year"]), int(loan["start_month"]))
 	var current_index = get_month_index(year, month)
 	var paid_months = clamp(current_index - start_index - 1, 0, int(loan["months"]))
-	return min(float(loan["total"]), paid_months * float(loan["payment"]))
+	return min(get_loan_effective_total(loan), paid_months * get_loan_effective_payment(loan))
+
+
+func get_loan_effective_total(loan: Dictionary) -> float:
+	var principal = float(loan.get("amount", 0.0))
+	var base_total = float(loan.get("total", principal))
+	var interest = max(base_total - principal, 0.0)
+	return round_money(principal + interest * get_economy_loan_interest_multiplier())
+
+
+func get_loan_effective_payment(loan: Dictionary) -> float:
+	var months = max(int(loan.get("months", 1)), 1)
+	return round_money(get_loan_effective_total(loan) / float(months))
 
 
 func get_loan_prepaid_index(loan: Dictionary) -> int:
@@ -508,6 +646,127 @@ func round_money(value: float) -> float:
 	return round(value * 100.0) / 100.0
 
 
+func get_meal_label(meal_id: String) -> String:
+	match meal_id:
+		"breakfast":
+			return "raňajky"
+		"dinner":
+			return "večere"
+		_:
+			return meal_id
+
+
+func get_meal_recommended_price(meal_id: String, year = -1) -> float:
+	var target_year = int(year)
+	if target_year < 0:
+		target_year = int(Datum.get_date_dict()["year"])
+	var base_price = float(MEAL_BASE_RECOMMENDED_PRICES.get(meal_id, 0.0))
+	var years_passed = max(target_year - FINANCE_START_YEAR, 0)
+	return round_money(base_price * pow(MEAL_PRICE_ANNUAL_GROWTH, years_passed))
+
+
+func get_meal_price(meal_id: String) -> float:
+	return round_money(float(meal_prices.get(meal_id, get_meal_recommended_price(meal_id))))
+
+
+func get_meal_min_price(meal_id: String) -> float:
+	return round_money(get_meal_recommended_price(meal_id) * MEAL_PRICE_MIN_RATIO)
+
+
+func get_meal_max_price(meal_id: String) -> float:
+	return round_money(get_meal_recommended_price(meal_id) * MEAL_PRICE_MAX_RATIO)
+
+
+func set_meal_price(meal_id: String, value: float) -> Dictionary:
+	var recommended = get_meal_recommended_price(meal_id)
+	var min_price = round_money(recommended * MEAL_PRICE_MIN_RATIO)
+	var max_price = round_money(recommended * MEAL_PRICE_MAX_RATIO)
+	var rounded_value = round_money(value)
+	if rounded_value < min_price:
+		return {
+			"ok": false,
+			"message": "Vložte väčšiu sumu. Minimum pre " + get_meal_label(meal_id) + " je " + format_money(min_price) + "."
+		}
+	if rounded_value > max_price:
+		return {
+			"ok": false,
+			"message": "Vložte menšiu sumu. Maximum pre " + get_meal_label(meal_id) + " je " + format_money(max_price) + "."
+		}
+	meal_prices[meal_id] = rounded_value
+	meal_settings_changed.emit()
+	return {"ok": true, "message": ""}
+
+
+func get_meal_price_ratio_percent(meal_id: String) -> float:
+	var recommended = max(get_meal_recommended_price(meal_id), 0.01)
+	return clamp(get_meal_price(meal_id) / recommended, MEAL_PRICE_MIN_RATIO, MEAL_PRICE_MAX_RATIO) * 100.0
+
+
+func get_meal_demand_upgrade_level(meal_id: String) -> int:
+	if departments_manager == null:
+		departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
+	if departments_manager != null and departments_manager.has_method("get_meal_upgrade_level"):
+		return clamp(int(departments_manager.get_meal_upgrade_level(meal_id)), 0, MEAL_DEMAND_MAX_UPGRADE_LEVEL)
+	return 0
+
+
+func get_meal_demand_percent(meal_id: String) -> float:
+	var ratio_percent = get_meal_price_ratio_percent(meal_id)
+	var ratio_index = get_meal_demand_ratio_index(ratio_percent)
+	var upgrade_level = get_meal_demand_upgrade_level(meal_id)
+	var chance = MEAL_DEMAND_TOP_BASE + float(upgrade_level) * MEAL_DEMAND_UPGRADE_STEP - float(ratio_index) * MEAL_DEMAND_ROW_STEP
+	return clamp(chance, 0.0, 1.0)
+
+
+func get_meal_demand_ratio_index(ratio_percent: float) -> int:
+	var clamped_ratio = clamp(ratio_percent, MEAL_DEMAND_MIN_RATIO_PERCENT, MEAL_PRICE_MAX_RATIO * 100.0)
+	var breakpoints = get_meal_demand_ratio_breakpoints()
+	var best_index = 0
+	var best_distance = INF
+	for i in range(breakpoints.size()):
+		var distance = abs(float(breakpoints[i]) - clamped_ratio)
+		if distance < best_distance:
+			best_distance = distance
+			best_index = i
+	return best_index
+
+
+func get_meal_demand_ratio_breakpoints() -> Array:
+	var breakpoints = []
+	for value in range(50, 151, int(MEAL_DEMAND_RATIO_STEP)):
+		breakpoints.append(float(value))
+	for value in range(165, 201, int(MEAL_DEMAND_RATIO_STEP)):
+		breakpoints.append(float(value))
+	return breakpoints
+
+
+func get_meal_generation_settings() -> Dictionary:
+	var meals_enabled = are_meal_departments_unlocked()
+	return {
+		"breakfast": {
+			"enabled": meals_enabled,
+			"chance": get_meal_demand_percent("breakfast"),
+			"price_per_person_per_night": get_meal_price("breakfast"),
+			"currency": "EUR"
+		},
+		"dinner": {
+			"enabled": meals_enabled,
+			"requires": "breakfast",
+			"chance": get_meal_demand_percent("dinner"),
+			"price_per_person_per_night": get_meal_price("dinner"),
+			"currency": "EUR"
+		}
+	}
+
+
+func are_meal_departments_unlocked() -> bool:
+	if departments_manager == null:
+		departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
+	if departments_manager != null and departments_manager.has_method("are_meal_departments_unlocked"):
+		return bool(departments_manager.are_meal_departments_unlocked())
+	return true
+
+
 func get_room_price_steps_count() -> int:
 	if rooms_manager != null and rooms_manager.has_method("get_room_price_steps_count"):
 		return int(rooms_manager.get_room_price_steps_count())
@@ -523,7 +782,6 @@ func set_room_price_step(value: int):
 	room_price_step = int(value)
 	if rooms_manager != null and rooms_manager.has_method("set_room_price_step"):
 		rooms_manager.set_room_price_step(room_price_step)
-	rooms_changed.emit()
 	refresh_finances()
 	print("financie debug: cenova hladina izieb ", room_price_step + 1, ", koeficient ", get_room_price_multiplier())
 
@@ -546,6 +804,13 @@ func get_room_change_cost() -> float:
 	return 1000.0
 
 
+func get_room_repair_cost(room_number: int) -> float:
+	if rooms_manager != null and rooms_manager.has_method("get_room_repair_cost"):
+		var year = int(Datum.get_date_dict()["year"])
+		return float(rooms_manager.get_room_repair_cost(room_number, year))
+	return 0.0
+
+
 func get_all_rooms() -> Array:
 	if rooms_manager != null and rooms_manager.has_method("get_all_rooms"):
 		return rooms_manager.get_all_rooms()
@@ -559,12 +824,6 @@ func get_room_price_multiplier() -> float:
 
 
 func _on_rooms_manager_changed():
-	rooms_changed.emit()
-	refresh_finances()
-	if finance_ui != null and finance_ui.has_method("refresh_current_detail"):
-		finance_ui.refresh_current_detail()
-
-func _on_upgrades_changed():
 	refresh_finances()
 	if finance_ui != null and finance_ui.has_method("refresh_current_detail"):
 		finance_ui.refresh_current_detail()
@@ -572,44 +831,6 @@ func _on_upgrades_changed():
 func show_detail_view(title: String):
 	if finance_ui != null and finance_ui.has_method("show_detail_view"):
 		finance_ui.show_detail_view(title)
-
-func get_upgrade_sections(group_name: String) -> Array:
-	if upgrades_manager != null and upgrades_manager.has_method("get_sections_for_group"):
-		var manager_sections = upgrades_manager.get_sections_for_group(group_name)
-		if not manager_sections.is_empty():
-			return manager_sections
-	return []
-
-func get_upgrades(group_name: String, section_name: String) -> Array:
-	if upgrades_manager != null and upgrades_manager.has_method("get_upgrades"):
-		return upgrades_manager.get_upgrades(group_name, section_name)
-	return []
-
-
-func is_upgrade_purchased(upgrade: Dictionary) -> bool:
-	if upgrades_manager != null and upgrades_manager.has_method("is_upgrade_purchased"):
-		return bool(upgrades_manager.is_upgrade_purchased(upgrade))
-	return false
-
-
-func is_upgrade_unlocked(upgrade: Dictionary) -> bool:
-	if upgrades_manager != null and upgrades_manager.has_method("is_upgrade_unlocked"):
-		return bool(upgrades_manager.is_upgrade_unlocked(upgrade))
-	return true
-
-
-
-
-
-func buy_global_upgrade(upgrade_id: String) -> bool:
-	if upgrades_manager == null or not upgrades_manager.has_method("purchase_upgrade"):
-		return false
-	var result = upgrades_manager.purchase_upgrade(upgrade_id, self)
-	if not bool(result.get("ok", false)):
-		print("financie debug: vylepsenie sa neda kupit: ", result.get("reason", ""))
-		return false
-	refresh_finances()
-	return true
 
 func take_loan(loan: Dictionary) -> bool:
 	if not get_active_loan().is_empty():
@@ -699,7 +920,6 @@ func buy_room_level_upgrade(room_number: int) -> bool:
 	if not pay_investment(get_room_upgrade_cost()):
 		return false
 	rooms_manager.upgrade_room_level(room_number)
-	rooms_changed.emit()
 	return true
 
 func buy_bathroom_change(room_number: int) -> bool:
@@ -711,7 +931,6 @@ func buy_bathroom_change(room_number: int) -> bool:
 	if not pay_investment(get_room_change_cost()):
 		return false
 	rooms_manager.change_room_bathroom(room_number)
-	rooms_changed.emit()
 	return true
 
 func buy_bed_change(room_number: int) -> bool:
@@ -723,7 +942,20 @@ func buy_bed_change(room_number: int) -> bool:
 	if not pay_investment(get_room_change_cost()):
 		return false
 	rooms_manager.change_room_bed(room_number)
-	rooms_changed.emit()
+	return true
+
+func buy_room_repair(room_number: int) -> bool:
+	var room = get_room_by_number(room_number)
+	if room.is_empty():
+		return false
+	if rooms_manager == null or not rooms_manager.has_method("repair_room_to_full"):
+		return false
+	var cost = get_room_repair_cost(room_number)
+	if cost <= 0.0:
+		return false
+	if not pay_investment(cost):
+		return false
+	rooms_manager.repair_room_to_full(room_number)
 	return true
 
 func buy_room_unlock(room_number: int, bathroom: String, double_bed: bool) -> bool:
@@ -738,7 +970,6 @@ func buy_room_unlock(room_number: int, bathroom: String, double_bed: bool) -> bo
 		return false
 	if not bool(rooms_manager.unlock_room(room_number, bathroom, double_bed)):
 		return false
-	rooms_changed.emit()
 	return true
 
 func pay_investment(price: float) -> bool:

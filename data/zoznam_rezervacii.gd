@@ -4,6 +4,12 @@ var all_reservations = []
 var today_new_reservations = []
 var start_boost_used = false
 
+const START_BOOST_RESERVATION_COUNT = 15
+const START_BOOST_YEAR = 2000
+const START_BOOST_MONTH = 1
+const START_BOOST_ARRIVAL_MIN_DAY = 2
+const START_BOOST_ARRIVAL_MAX_DAY = 5
+
 @onready var generator = get_node_or_null("../Generovanie")
 
 
@@ -20,23 +26,42 @@ func _ready():
 func generate_reservations_for_today(include_start_boost = false):
 	today_new_reservations.clear()
 	var amount = generator.gen_daily_reservation_count()
-	if include_start_boost and not start_boost_used:
-		amount += 15
-		start_boost_used = true
-		print("zoznam rezervácií debug: štartovací boost +15 rezervácií")
 	for i in range(amount):
 		var reservation = generator.gen_res(false, false)
-		all_reservations.append(reservation)
-		today_new_reservations.append(reservation)
+		add_reservation(reservation)
+	if include_start_boost and not start_boost_used:
+		generate_start_boost_reservations()
+		start_boost_used = true
 	print_new_reservations()
+
+
+func generate_start_boost_reservations():
+	for i in range(START_BOOST_RESERVATION_COUNT):
+		var reservation = generator.gen_res(false, false)
+		var arrival_day = START_BOOST_ARRIVAL_MIN_DAY + (i % (START_BOOST_ARRIVAL_MAX_DAY - START_BOOST_ARRIVAL_MIN_DAY + 1))
+		set_reservation_arrival_day(reservation, START_BOOST_YEAR, START_BOOST_MONTH, arrival_day)
+		add_reservation(reservation)
+	print("zoznam rezervácií debug: štartovací boost +", START_BOOST_RESERVATION_COUNT, " rezervácií, príchody ", START_BOOST_ARRIVAL_MIN_DAY, ".-", START_BOOST_ARRIVAL_MAX_DAY, ".", START_BOOST_MONTH, ".", START_BOOST_YEAR)
+
+
+func add_reservation(reservation: Dictionary):
+	all_reservations.append(reservation)
+	today_new_reservations.append(reservation)
+
+
+func set_reservation_arrival_day(reservation: Dictionary, year: int, month: int, day: int):
+	var arrival = create_date(year, month, day)
+	var nights = int(reservation.get("stay", {}).get("nights", 1))
+	reservation["stay"]["arrival"] = arrival
+	reservation["stay"]["departure"] = arrival + max(nights, 1) * 86400
+	reservation["stay"]["arrival_offset"] = int((arrival - Datum.get_timestamp()) / 86400)
 
 
 func debug_generate_reservations(amount: int):
 	today_new_reservations.clear()
 	for i in range(max(amount, 0)):
 		var reservation = generator.gen_res(false, false)
-		all_reservations.append(reservation)
-		today_new_reservations.append(reservation)
+		add_reservation(reservation)
 	print("zoznam rezervácií debug: debug vygenerovaných rezervácií: ", today_new_reservations.size())
 	print_new_reservations()
 
@@ -294,6 +319,7 @@ func process_departures_for_date(date: int, total_price_getter: Callable, review
 	var earned = 0.0
 	var departing_count = 0
 	var review_count = 0
+	var departed_reservations = []
 	for reservation in all_reservations:
 		if is_rejected_reservation(reservation):
 			continue
@@ -306,11 +332,13 @@ func process_departures_for_date(date: int, total_price_getter: Callable, review
 			if review_creator.is_valid() and bool(review_creator.call(reservation)):
 				review_count += 1
 			departing_count += 1
+			departed_reservations.append(reservation)
 	print("zoznam rezervacii debug: odubytovane dnes: ", departing_count, ", recenzie: ", review_count, ", zarobene: ", earned)
 	return {
 		"count": departing_count,
 		"earned": earned,
-		"reviews": review_count
+		"reviews": review_count,
+		"reservations": departed_reservations
 	}
 
 

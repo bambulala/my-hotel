@@ -1,7 +1,9 @@
 extends Node
 
 const SECTION_ID = "Housekeeping"
-const FIX_HOURS = 7.0
+const BASE_FIX_HOURS = 5.5
+const FIX_HOURS_PER_EXTRA_FLOOR = 0.5
+const FIX_HOURS_PER_UNLOCKED_DEPARTMENT = 0.5
 const DEPARTURE_HOURS = 1.0
 const STAY_HOURS = 20.0 / 60.0
 
@@ -9,6 +11,7 @@ var oddelenia = null
 var zamestnanci = null
 var reservations = []
 var dirty_rooms = {}
+var upgrade_fix_hours_bonus = 0.0
 
 
 func setup(owner, employee_manager):
@@ -81,6 +84,7 @@ func get_workload_details(timestamp: int) -> Dictionary:
 	var arriving_rooms = get_arriving_room_numbers(timestamp)
 	var carried_rooms = get_dirty_room_numbers()
 	var room_work = merge_room_numbers(departing_rooms, carried_rooms)
+	var has_hotel_guest_activity = stayover_count > 0 or not departing_rooms.is_empty() or not arriving_rooms.is_empty()
 	var deferrable_rooms = []
 	var nondeferrable_rooms = []
 	for room_number in room_work:
@@ -88,11 +92,14 @@ func get_workload_details(timestamp: int) -> Dictionary:
 			nondeferrable_rooms.append(room_number)
 		else:
 			deferrable_rooms.append(room_number)
-	var base_hours = FIX_HOURS + stayover_count * STAY_HOURS
+	var fix_hours = get_fix_hours()
+	var base_hours = fix_hours + stayover_count * STAY_HOURS if has_hotel_guest_activity else 0.0
 	var total_needed = base_hours + room_work.size() * DEPARTURE_HOURS
 	var minimum_needed = base_hours + nondeferrable_rooms.size() * DEPARTURE_HOURS
 	return {
 		"base_hours": base_hours,
+		"fix_hours": fix_hours,
+		"has_hotel_guest_activity": has_hotel_guest_activity,
 		"stayover_count": stayover_count,
 		"departing_rooms": departing_rooms,
 		"arriving_rooms": arriving_rooms,
@@ -105,6 +112,28 @@ func get_workload_details(timestamp: int) -> Dictionary:
 		"total_needed": total_needed,
 		"minimum_needed": minimum_needed
 	}
+
+
+func get_fix_hours() -> float:
+	return BASE_FIX_HOURS + get_extra_floor_fix_hours() + get_unlocked_department_fix_hours() + upgrade_fix_hours_bonus
+
+
+func get_extra_floor_fix_hours() -> float:
+	var rooms = get_node_or_null("/root/HotelManagement/Izby")
+	var floor_count = 1
+	if rooms != null and rooms.has_method("get_unlocked_floor_count"):
+		floor_count = int(rooms.get_unlocked_floor_count())
+	return max(floor_count - 1, 0) * FIX_HOURS_PER_EXTRA_FLOOR
+
+
+func get_unlocked_department_fix_hours() -> float:
+	if oddelenia == null or not oddelenia.has_method("is_department_unlocked"):
+		return 0.0
+	var bonus = 0.0
+	for section in ["Recepcia"]:
+		if bool(oddelenia.is_department_unlocked(section)):
+			bonus += FIX_HOURS_PER_UNLOCKED_DEPARTMENT
+	return bonus
 
 
 func calculate_deferred_room_count(details: Dictionary, scheduled: float) -> int:
@@ -223,4 +252,12 @@ func format_hours(hours: float) -> String:
 
 
 func apply_upgrade_effect(effect: Dictionary):
-	print("oddelenia housekeeping debug: efekt vylepšenia pripravený: ", effect)
+	var effect_type = str(effect.get("type", ""))
+	var value = float(effect.get("value", 0.0))
+	match effect_type:
+		"housekeeping_fix_hours_set":
+			upgrade_fix_hours_bonus = value
+		"housekeeping_fix_hours_delta":
+			upgrade_fix_hours_bonus += value
+		_:
+			print("oddelenia housekeeping debug: efekt vylepšenia pripravený: ", effect)

@@ -7,10 +7,17 @@ const FLOOR_UNLOCK_COST = 0.0
 const ROOM_UPGRADE_COST = 1000.0
 const ROOM_CHANGE_COST = 1000.0
 const MAX_FLOORS = 13
+const TECHNICAL_MAX_CONDITION = 100.0
+const TECHNICAL_WARNING_THRESHOLD = 10.0
 const STANDARD_TO_SUPERIOR_REQUIRED_ROOMS = 40
 const SUPERIOR_TO_DELUXE_REQUIRED_ROOMS = 30
 const PRICE_MULTIPLIERS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75]
 const ROOM_PRICE_TABLE_PATH = "res://data/ceny_izieb.json"
+const REPAIR_LEVEL_COEFFICIENTS = {
+	"standard": [0.1, 0.2, 0.3, 0.4, 0.5],
+	"superior": [1.0, 2.0, 3.0, 4.0, 5.0],
+	"deluxe": [10.0, 12.0, 14.0, 16.0, 18.0]
+}
 
 var rooms = []
 var room_price_step = 2
@@ -72,15 +79,19 @@ func create_room(number: int, room_type: String, unlocked: bool, view: String) -
 		"mountain_view": view == "mountain",
 		"view": view,
 		"base_price_per_night": 0.0,
-		"price_per_night": 0.0
+		"price_per_night": 0.0,
+		"technical_condition": TECHNICAL_MAX_CONDITION,
+		"closed": false
 	}
 
 
 func get_all_rooms() -> Array:
+	ensure_all_rooms_technical_state()
 	return rooms
 
 
 func get_calendar_rooms() -> Array:
+	ensure_all_rooms_technical_state()
 	update_room_prices()
 	var visible_rooms = []
 	var next_locked_number = get_next_unlockable_room_number()
@@ -97,6 +108,7 @@ func get_calendar_rooms() -> Array:
 func get_room_by_number(room_number: int) -> Dictionary:
 	for room in rooms:
 		if int(room["number"]) == room_number:
+			ensure_room_technical_state(room)
 			return room
 	return {}
 
@@ -141,11 +153,73 @@ func debug_unlock_all_rooms() -> int:
 	return unlocked_count
 
 
+func debug_unlock_next_floor() -> int:
+	var next_room_number = get_next_unlockable_room_number()
+	if next_room_number <= 0:
+		return 0
+	var floor = int(next_room_number / 100)
+	if floor > MAX_FLOORS:
+		return 0
+	if not has_floor(floor):
+		add_floor_rooms(floor)
+	var unlocked_count = 0
+	for room in rooms:
+		if int(room.get("floor", 0)) == floor and not bool(room.get("unlocked", false)):
+			room["unlocked"] = true
+			restore_room_technical_condition(room)
+			unlocked_count += 1
+	update_room_prices()
+	rooms_changed.emit()
+	print("izby debug: debug odomknuté poschodie ", floor, ", izby: ", unlocked_count)
+	return unlocked_count
+
+
+func debug_upgrade_all_unlocked_rooms_to_next_level() -> int:
+	var upgraded_count = 0
+	for room in rooms:
+		if bool(room.get("unlocked", false)) and can_upgrade_room_level(room):
+			upgrade_room_level_without_signal(room)
+			upgraded_count += 1
+	if upgraded_count > 0:
+		update_room_prices()
+		rooms_changed.emit()
+	print("izby debug: debug upgrade odomknutých izieb o level, izby: ", upgraded_count)
+	return upgraded_count
+
+
+func debug_upgrade_all_unlocked_rooms_to_max_level() -> int:
+	var upgraded_count = 0
+	var changed = true
+	while changed:
+		changed = false
+		for room in rooms:
+			if bool(room.get("unlocked", false)) and can_upgrade_room_level(room):
+				upgrade_room_level_without_signal(room)
+				upgraded_count += 1
+				changed = true
+	if upgraded_count > 0:
+		update_room_prices()
+		rooms_changed.emit()
+	print("izby debug: debug max upgrade odomknutých izieb, kroky: ", upgraded_count)
+	return upgraded_count
+
+
 func get_highest_floor() -> int:
 	var highest = 0
 	for room in rooms:
 		highest = max(highest, int(room.get("floor", 0)))
 	return highest
+
+
+func get_unlocked_floor_count() -> int:
+	var floors = []
+	for room in rooms:
+		if not bool(room.get("unlocked", false)):
+			continue
+		var floor = int(room.get("floor", 0))
+		if floor > 0 and not floors.has(floor):
+			floors.append(floor)
+	return floors.size()
 
 
 func has_floor(floor: int) -> bool:
@@ -240,10 +314,13 @@ func update_room_prices():
 
 
 func get_generation_room_offers() -> Array:
+	ensure_all_rooms_technical_state()
 	update_room_prices()
 	var offers = []
 	for room in rooms:
 		if not bool(room.get("unlocked", false)):
+			continue
+		if is_room_closed(room):
 			continue
 		offers.append({
 			"number": int(room.get("number", 0)),
@@ -258,10 +335,13 @@ func get_generation_room_offers() -> Array:
 
 
 func get_generation_category_distribution() -> Array:
+	ensure_all_rooms_technical_state()
 	var counts = {"standard": 0, "superior": 0, "deluxe": 0}
 	var total = 0
 	for room in rooms:
 		if not bool(room.get("unlocked", false)):
+			continue
+		if is_room_closed(room):
 			continue
 		var category = str(room.get("category", "standard"))
 		counts[category] = int(counts.get(category, 0)) + 1
@@ -280,6 +360,7 @@ func get_generation_category_distribution() -> Array:
 
 
 func get_room_description(room: Dictionary) -> String:
+	ensure_room_technical_state(room)
 	var parts = []
 	parts.append(str(room["number"]))
 	parts.append(get_room_short_type(room) + " " + str(room.get("category", "standard")) + " lvl " + str(room.get("level", 1)))
@@ -288,6 +369,7 @@ func get_room_description(room: Dictionary) -> String:
 	if can_change_bed(room):
 		parts.append("manzelska postel" if bool(room.get("double_bed", false)) else "oddelene lozka")
 	parts.append("vyhlad na hory" if bool(room.get("mountain_view", false)) else "vyhlad do doliny")
+	parts.append("stav " + format_technical_condition(room))
 	parts.append(format_money(float(room.get("base_price_per_night", calculate_room_price_per_night(room)))) + "/noc")
 	return " | ".join(parts)
 
@@ -374,6 +456,13 @@ func upgrade_room_level(room_number: int) -> bool:
 	var room = get_room_by_number(room_number)
 	if room.is_empty() or not can_upgrade_room_level(room):
 		return false
+	upgrade_room_level_without_signal(room)
+	update_room_prices()
+	rooms_changed.emit()
+	return true
+
+
+func upgrade_room_level_without_signal(room: Dictionary):
 	var category = str(room.get("category", "standard"))
 	var level = int(room.get("level", 1))
 	if level < 5:
@@ -384,9 +473,7 @@ func upgrade_room_level(room_number: int) -> bool:
 	elif category == "superior":
 		room["category"] = "deluxe"
 		room["level"] = 1
-	update_room_prices()
-	rooms_changed.emit()
-	return true
+	restore_room_technical_condition(room)
 
 
 func change_room_bathroom(room_number: int) -> bool:
@@ -416,11 +503,173 @@ func unlock_room(room_number: int, bathroom: String, double_bed: bool) -> bool:
 	room["bathroom"] = bathroom
 	if can_change_bed(room):
 		room["double_bed"] = double_bed
+	restore_room_technical_condition(room)
 	update_room_prices()
 	rooms_changed.emit()
 	if opens_new_floor:
 		print("izby debug: odomknuté nové poschodie ", int(room_number / 100), " cez izbu ", room_number)
 	return true
+
+
+func ensure_all_rooms_technical_state():
+	for room in rooms:
+		ensure_room_technical_state(room)
+
+
+func ensure_room_technical_state(room: Dictionary):
+	if room.is_empty():
+		return
+	if not room.has("technical_condition"):
+		room["technical_condition"] = TECHNICAL_MAX_CONDITION
+	if not room.has("closed"):
+		room["closed"] = false
+	room["technical_condition"] = clamp(float(room.get("technical_condition", TECHNICAL_MAX_CONDITION)), 0.0, TECHNICAL_MAX_CONDITION)
+	if float(room.get("technical_condition", TECHNICAL_MAX_CONDITION)) <= 0.0:
+		room["closed"] = true
+
+
+func restore_room_technical_condition(room: Dictionary):
+	room["technical_condition"] = TECHNICAL_MAX_CONDITION
+	room["closed"] = false
+
+
+func is_room_closed(room: Dictionary) -> bool:
+	ensure_room_technical_state(room)
+	return bool(room.get("closed", false)) or float(room.get("technical_condition", TECHNICAL_MAX_CONDITION)) <= 0.0
+
+
+func is_room_closed_by_number(room_number: int) -> bool:
+	var room = get_room_by_number(room_number)
+	return room.is_empty() or is_room_closed(room)
+
+
+func get_room_technical_condition(room_number: int) -> float:
+	var room = get_room_by_number(room_number)
+	if room.is_empty():
+		return 0.0
+	return float(room.get("technical_condition", TECHNICAL_MAX_CONDITION))
+
+
+func format_technical_condition(room: Dictionary) -> String:
+	ensure_room_technical_state(room)
+	return "%d/100" % int(round(float(room.get("technical_condition", TECHNICAL_MAX_CONDITION))))
+
+
+func get_room_repair_level_coefficient(room: Dictionary) -> float:
+	var category = str(room.get("category", "standard"))
+	var level = int(clamp(int(room.get("level", 1)), 1, 5))
+	var values = REPAIR_LEVEL_COEFFICIENTS.get(category, REPAIR_LEVEL_COEFFICIENTS["standard"])
+	return float(values[level - 1])
+
+
+func get_yearly_repair_factor(year: int) -> float:
+	return pow(1.07, max(year - 2000, 0))
+
+
+func get_room_repair_cost(room_number: int, year: int = 2000) -> float:
+	var room = get_room_by_number(room_number)
+	if room.is_empty():
+		return 0.0
+	var missing = max(TECHNICAL_MAX_CONDITION - float(room.get("technical_condition", TECHNICAL_MAX_CONDITION)), 0.0)
+	if missing <= 0.0:
+		return 0.0
+	return round_money(missing * get_room_repair_level_coefficient(room) * get_yearly_repair_factor(year))
+
+
+func repair_room_to_full(room_number: int) -> bool:
+	var room = get_room_by_number(room_number)
+	if room.is_empty():
+		return false
+	restore_room_technical_condition(room)
+	rooms_changed.emit()
+	return true
+
+
+func apply_nightly_wear(room_numbers: Array) -> Dictionary:
+	ensure_all_rooms_technical_state()
+	var unique_rooms = []
+	for room_number in room_numbers:
+		var normalized = int(room_number)
+		if normalized > 0 and not unique_rooms.has(normalized):
+			unique_rooms.append(normalized)
+	var worn = []
+	var low_rooms = []
+	var newly_closed = []
+	for room_number in unique_rooms:
+		var room = get_room_by_number(room_number)
+		if room.is_empty() or not bool(room.get("unlocked", false)):
+			continue
+		var before = float(room.get("technical_condition", TECHNICAL_MAX_CONDITION))
+		var after = clamp(before - 1.0, 0.0, TECHNICAL_MAX_CONDITION)
+		room["technical_condition"] = after
+		worn.append({"room": room_number, "before": before, "after": after})
+		if after <= 0.0:
+			if not bool(room.get("closed", false)):
+				newly_closed.append(room_number)
+			room["closed"] = true
+		elif after <= TECHNICAL_WARNING_THRESHOLD:
+			low_rooms.append(room_number)
+	var summary = {
+		"worn": worn,
+		"low_rooms": low_rooms,
+		"newly_closed_rooms": newly_closed
+	}
+	if not worn.is_empty():
+		rooms_changed.emit()
+	return summary
+
+
+func repair_random_rooms_by_points(points: float) -> Dictionary:
+	ensure_all_rooms_technical_state()
+	var remaining = max(points, 0.0)
+	var repaired_rooms = []
+	var rng = RandomNumberGenerator.new()
+	rng.randomize()
+	while remaining > 0.0:
+		var candidates = get_repairable_rooms()
+		if candidates.is_empty():
+			break
+		var room = candidates[rng.randi_range(0, candidates.size() - 1)]
+		var room_number = int(room.get("number", 0))
+		var before = float(room.get("technical_condition", TECHNICAL_MAX_CONDITION))
+		var missing = TECHNICAL_MAX_CONDITION - before
+		var repair_points = min(remaining, missing)
+		room["technical_condition"] = clamp(before + repair_points, 0.0, TECHNICAL_MAX_CONDITION)
+		if float(room["technical_condition"]) > 0.0:
+			room["closed"] = false
+		remaining -= repair_points
+		repaired_rooms.append({"room": room_number, "before": before, "after": float(room["technical_condition"]), "points": repair_points})
+	var used = max(points, 0.0) - remaining
+	if used > 0.0:
+		rooms_changed.emit()
+	return {"capacity": max(points, 0.0), "used": used, "unused": remaining, "rooms": repaired_rooms}
+
+
+func get_repairable_rooms() -> Array:
+	var result = []
+	for room in rooms:
+		if not bool(room.get("unlocked", false)):
+			continue
+		if float(room.get("technical_condition", TECHNICAL_MAX_CONDITION)) < TECHNICAL_MAX_CONDITION:
+			result.append(room)
+	return result
+
+
+func get_room_repair_warnings(year: int = 2000) -> Array:
+	ensure_all_rooms_technical_state()
+	var warnings = []
+	for room in rooms:
+		if not bool(room.get("unlocked", false)):
+			continue
+		var condition = float(room.get("technical_condition", TECHNICAL_MAX_CONDITION))
+		if condition <= TECHNICAL_WARNING_THRESHOLD:
+			warnings.append({
+				"room": int(room.get("number", 0)),
+				"condition": condition,
+				"cost": get_room_repair_cost(int(room.get("number", 0)), year),
+				"closed": is_room_closed(room)
+			})
+	return warnings
 
 
 func round_money(value: float) -> float:

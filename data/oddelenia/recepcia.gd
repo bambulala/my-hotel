@@ -6,9 +6,10 @@ const DEFAULT_RESERVATION_ADMIN_MINUTES = 10.0
 const DEFAULT_CHECK_PERSON_MINUTES = 30.0
 const REQUIRED_DAY_RECEPTIONIST_HOURS_PER_HALF = 6.0
 const REQUIRED_NIGHT_RECEPTIONIST_HOURS = 12.0
-const WORKLOAD_POSITIONS = ["vedúci recepcie", "denný recepčný", "denná recepčná", "brigádnik"]
+const WORKLOAD_POSITIONS = ["vedúci recepcie", "denný recepčný", "denná recepčná", "brigádnik recepcia"]
 const DAY_RECEPTIONIST_POSITIONS = ["denný recepčný", "denná recepčná"]
 const NIGHT_RECEPTIONIST_POSITIONS = ["nočný recepčný", "nočná recepčná"]
+const BRIGADIER_POSITIONS = ["brigádnik recepcia"]
 
 var oddelenia = null
 var zamestnanci = null
@@ -105,7 +106,7 @@ func get_half_day_workload_status(timestamp: int, slot: String) -> Dictionary:
 	var guest_hours = float(guest_count) * (check_person_minutes / 60.0)
 	var needed = reservation_hours + guest_hours
 	var scheduled = get_scheduled_hours_for_positions(timestamp, slot, WORKLOAD_POSITIONS)
-	var day_receptionist_hours = get_scheduled_hours_for_positions(timestamp, slot, DAY_RECEPTIONIST_POSITIONS)
+	var day_receptionist_hours = get_day_reception_coverage_hours(timestamp, slot)
 	var workload_remaining = max(needed - scheduled, 0.0)
 	var mandatory_remaining = max(REQUIRED_DAY_RECEPTIONIST_HOURS_PER_HALF - day_receptionist_hours, 0.0)
 	var remaining = max(workload_remaining, mandatory_remaining)
@@ -117,7 +118,7 @@ func get_half_day_workload_status(timestamp: int, slot: String) -> Dictionary:
 	return {
 		"text": str(guest_count),
 		"flow_text": str(guest_count),
-		"hours_text": "ok" if workload_ok else format_hours(workload_remaining),
+		"hours_text": "ok" if covered else format_hours(remaining),
 		"remaining": remaining,
 		"workload_remaining": workload_remaining,
 		"mandatory_remaining": mandatory_remaining,
@@ -132,7 +133,7 @@ func get_half_day_workload_status(timestamp: int, slot: String) -> Dictionary:
 
 
 func get_night_workload_status(timestamp: int) -> Dictionary:
-	if not has_night_receptionist_employee():
+	if not has_night_receptionist_employee(timestamp):
 		return {
 			"text": "",
 			"remaining": 0.0,
@@ -141,7 +142,7 @@ func get_night_workload_status(timestamp: int) -> Dictionary:
 			"scheduled": 0.0,
 			"message": ""
 		}
-	var scheduled = get_scheduled_hours_for_positions(timestamp, "day", NIGHT_RECEPTIONIST_POSITIONS)
+	var scheduled = get_night_reception_coverage_hours(timestamp)
 	var remaining = max(REQUIRED_NIGHT_RECEPTIONIST_HOURS - scheduled, 0.0)
 	return {
 		"text": "",
@@ -158,21 +159,54 @@ func get_scheduled_hours_for_positions(timestamp: int, slot: String, positions: 
 		return 0.0
 	var total = 0.0
 	for employee in zamestnanci.get_employees(SECTION_ID):
-		if bool(employee.get("resigned", false)):
+		var employee_id = str(employee.get("id", ""))
+		if zamestnanci.has_method("is_employee_active_on_date") and not bool(zamestnanci.is_employee_active_on_date(SECTION_ID, employee_id, timestamp)):
 			continue
 		if not positions.has(str(employee.get("position", ""))):
 			continue
-		var employee_id = str(employee.get("id", ""))
 		if zamestnanci.has_method("get_shift_hours_slot"):
 			total += float(zamestnanci.get_shift_hours_slot(SECTION_ID, employee_id, timestamp, slot))
 	return total
 
 
-func has_night_receptionist_employee() -> bool:
+func get_day_reception_coverage_hours(timestamp: int, slot: String) -> float:
+	var total = get_scheduled_hours_for_positions(timestamp, slot, DAY_RECEPTIONIST_POSITIONS)
+	for employee in get_active_employees_for_positions(BRIGADIER_POSITIONS, timestamp):
+		var employee_id = str(employee.get("id", ""))
+		var hours = float(zamestnanci.get_shift_hours_slot(SECTION_ID, employee_id, timestamp, slot)) if zamestnanci != null and zamestnanci.has_method("get_shift_hours_slot") else 0.0
+		if hours >= REQUIRED_DAY_RECEPTIONIST_HOURS_PER_HALF:
+			total += hours
+	return total
+
+
+func get_night_reception_coverage_hours(timestamp: int) -> float:
+	var total = get_scheduled_hours_for_positions(timestamp, "day", NIGHT_RECEPTIONIST_POSITIONS)
+	for employee in get_active_employees_for_positions(BRIGADIER_POSITIONS, timestamp):
+		var employee_id = str(employee.get("id", ""))
+		if zamestnanci != null and zamestnanci.has_method("get_shift_hours_slot"):
+			total += float(zamestnanci.get_shift_hours_slot(SECTION_ID, employee_id, timestamp, "night"))
+	return total
+
+
+func get_active_employees_for_positions(positions: Array, timestamp: int) -> Array:
+	var result = []
+	if zamestnanci == null:
+		return result
+	for employee in zamestnanci.get_employees(SECTION_ID):
+		var employee_id = str(employee.get("id", ""))
+		if zamestnanci.has_method("is_employee_active_on_date") and not bool(zamestnanci.is_employee_active_on_date(SECTION_ID, employee_id, timestamp)):
+			continue
+		if positions.has(str(employee.get("position", ""))):
+			result.append(employee)
+	return result
+
+
+func has_night_receptionist_employee(timestamp: int) -> bool:
 	if zamestnanci == null:
 		return false
 	for employee in zamestnanci.get_employees(SECTION_ID):
-		if bool(employee.get("resigned", false)):
+		var employee_id = str(employee.get("id", ""))
+		if zamestnanci.has_method("is_employee_active_on_date") and not bool(zamestnanci.is_employee_active_on_date(SECTION_ID, employee_id, timestamp)):
 			continue
 		if NIGHT_RECEPTIONIST_POSITIONS.has(str(employee.get("position", ""))):
 			return true
@@ -180,7 +214,7 @@ func has_night_receptionist_employee() -> bool:
 
 
 func is_night_coverage_satisfied(timestamp: int) -> bool:
-	if not has_night_receptionist_employee():
+	if not has_night_receptionist_employee(timestamp):
 		return true
 	return bool(get_night_workload_status(timestamp).get("covered", true))
 

@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://data/oddelenia.gd" id="1_oddelenia"]
 [ext_resource type="Script" path="res://data/oddelenia/housekeeping.gd" id="2_housekeeping"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://data/oddelenia/wellness.gd" id="6_wellness"]
 [ext_resource type="Script" path="res://data/oddelenia/prevadzka_udrzba.gd" id="7_prevadzka_udrzba"]
 [ext_resource type="Script" path="res://data/oddelenia/ine.gd" id="8_ine"]
+[ext_resource type="Script" path="res://data/oddelenia/extras.gd" id="9_extras"]
 
 [node name="Oddelenia" type="Node"]
 script = ExtResource("1_oddelenia")
@@ -32,3 +33,6 @@ script = ExtResource("7_prevadzka_udrzba")
 
 [node name="ine" type="Node" parent="."]
 script = ExtResource("8_ine")
+
+[node name="extras" type="Node" parent="."]
+script = ExtResource("9_extras")

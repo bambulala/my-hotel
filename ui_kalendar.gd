@@ -15,7 +15,7 @@ var pending_room_action = ""
 var pending_room_number = 0
 const RESERVATION_INFO_POPUP_SIZE = Vector2i(360, 250)
 const RESERVATION_ACTIONS_POPUP_SIZE = Vector2i(134, 74)
-const ROOM_DETAIL_POPUP_SIZE = Vector2i(430, 258)
+const ROOM_DETAIL_POPUP_SIZE = Vector2i(430, 288)
 
 
 func setup(owner):
@@ -322,7 +322,7 @@ func show_room_detail_popup(room_number: int, source_button: Button):
 	add_child(room_detail_popup)
 
 	var content = VBoxContainer.new()
-	content.custom_minimum_size = Vector2(406, 230)
+	content.custom_minimum_size = Vector2(406, 260)
 	content.add_theme_constant_override("separation", 6)
 	room_detail_popup.add_child(content)
 
@@ -337,6 +337,7 @@ func show_room_detail_popup(room_number: int, source_button: Button):
 	add_room_detail_row(content, "Kapacita", str(room.get("capacity", "?")) + " osoby")
 	add_room_bed_row(content, room)
 	add_room_bathroom_row(content, room)
+	add_room_technical_row(content, room)
 	add_room_detail_row(content, "Výhľad", "hory" if bool(room.get("mountain_view", false)) else "dolina")
 	add_room_detail_row(content, "Cena", format_finance_money(float(room.get("base_price_per_night", 0.0))) + " / noc")
 
@@ -394,6 +395,24 @@ func add_room_bathroom_row(parent: Node, room: Dictionary):
 	var button = create_room_popup_button("zmeniť " + format_finance_money(cost))
 	button.disabled = finance.current_balance < cost
 	button.pressed.connect(Callable(self, "show_room_action_confirmation").bind(room_number, "bathroom", build_room_action_confirmation(room, "bathroom")))
+	row.add_child(button)
+
+
+func add_room_technical_row(parent: Node, room: Dictionary):
+	var room_number = int(room.get("number", 0))
+	var condition = float(room.get("technical_condition", 100.0))
+	var row = create_room_detail_row_base("Technický stav", "%d/100" % int(round(condition)))
+	parent.add_child(row)
+	var finance = get_finance_manager()
+	if finance == null:
+		return
+	var cost = get_room_repair_cost(room_number)
+	if cost <= 0.0:
+		add_room_row_note(row, "ok")
+		return
+	var button = create_room_popup_button("opraviť " + format_finance_money(cost))
+	button.disabled = finance.current_balance < cost
+	button.pressed.connect(Callable(self, "show_room_action_confirmation").bind(room_number, "repair", build_room_action_confirmation(room, "repair")))
 	row.add_child(button)
 
 
@@ -483,9 +502,11 @@ func _on_room_action_confirmed():
 		"bed":
 			if finance.has_method("buy_bed_change"):
 				success = bool(finance.buy_bed_change(pending_room_number))
+		"repair":
+			if finance.has_method("buy_room_repair"):
+				success = bool(finance.buy_room_repair(pending_room_number))
 	if success:
 		hide_room_detail_popup()
-		ui.request_refresh_all_views()
 	else:
 		push_warning("Izbu sa nepodarilo upraviť.")
 	reset_pending_room_action()
@@ -644,9 +665,17 @@ func draw_rooms(canvas: Control):
 func get_room_header_background(room: Dictionary) -> Color:
 	if is_room_locked(room):
 		return Color(0.72, 0.72, 0.72)
+	if is_room_closed(room):
+		return Color(1.0, 0.70, 0.68)
 	if is_dirty_housekeeping_room(int(room.get("number", 0))):
 		return Color(1.0, 0.94, 0.58)
 	return Color(0.90, 0.90, 0.90)
+
+
+func is_room_closed(room: Dictionary) -> bool:
+	if ui != null and ui.rooms_manager != null and ui.rooms_manager.has_method("is_room_closed"):
+		return bool(ui.rooms_manager.is_room_closed(room))
+	return bool(room.get("closed", false)) or float(room.get("technical_condition", 100.0)) <= 0.0
 
 
 func draw_lock_icon(canvas: Control, rect: Rect2):
@@ -806,6 +835,13 @@ func get_room_change_cost() -> float:
 	return 1000.0
 
 
+func get_room_repair_cost(room_number: int) -> float:
+	var finance = get_finance_manager()
+	if finance != null and finance.has_method("get_room_repair_cost"):
+		return float(finance.get_room_repair_cost(room_number))
+	return 0.0
+
+
 func can_upgrade_room_level(room: Dictionary) -> bool:
 	var finance = get_finance_manager()
 	if finance != null and finance.has_method("can_upgrade_room_level"):
@@ -859,6 +895,8 @@ func build_room_action_confirmation(room: Dictionary, action: String) -> String:
 			return "Naozaj chceš zmeniť kúpeľňu izby %d na %s za %s?" % [room_number, get_opposite_bathroom_label(room), format_finance_money(get_room_change_cost())]
 		"bed":
 			return "Naozaj chceš zmeniť lôžko izby %d na %s za %s?" % [room_number, get_opposite_bed_label(room), format_finance_money(get_room_change_cost())]
+		"repair":
+			return "Naozaj chceš opraviť izbu %d za %s?" % [room_number, format_finance_money(get_room_repair_cost(room_number))]
 	return "Naozaj chceš upraviť izbu %d?" % room_number
 
 

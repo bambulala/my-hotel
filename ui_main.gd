@@ -67,6 +67,7 @@ var global_balance_label: Label
 var hotel_rating_label: Label
 var average_hotel_rating = 1.0
 var initial_rating_review_active = true
+var active_screen = "calendar"
 var next_day_error_dialog: AcceptDialog
 var next_day_earnings_dialog: AcceptDialog
 var loan_warning_dialog: ConfirmationDialog
@@ -278,8 +279,34 @@ func build_next_day_summary_text(summary: Dictionary) -> String:
 	lines.append("Príchody: " + str(int(summary.get("arrivals", 0))))
 	lines.append("Nové rezervácie: " + str(int(summary.get("new_reservations", 0))))
 	lines.append("Recenzie: " + str(int(summary.get("reviews", 0))))
+	var wellness = summary.get("wellness", {})
+	if wellness is Dictionary and not wellness.is_empty():
+		lines.append("Wellness: hoteloví hostia " + str(int(wellness.get("served_hotel_visitors", 0))) + "/" + str(int(wellness.get("wanted_hotel_visitors", 0))) + ", neupratané " + str(int(wellness.get("dirty_hotel_visitors", 0))) + ", externí " + str(int(wellness.get("served_external_guests", 0))) + "/" + str(int(wellness.get("external_guests", 0))))
+	var extras = summary.get("extras", {})
+	if extras is Dictionary:
+		var massage = extras.get("massage", {})
+		if massage is Dictionary and int(massage.get("wanted_hotel_guests", 0)) > 0:
+			lines.append("Masáže: " + str(int(massage.get("served_hotel_guests", 0))) + "/" + str(int(massage.get("wanted_hotel_guests", 0))) + ", tržba " + format_table_price(float(massage.get("revenue", 0.0))))
+	var maintenance = summary.get("maintenance", {})
+	if maintenance is Dictionary and float(maintenance.get("repair_used", 0.0)) > 0.0:
+		lines.append("Údržbár opravil technický stav izieb o " + ("%.1f" % float(maintenance.get("repair_used", 0.0))) + " bodu.")
+	var room_technical = summary.get("room_technical", {})
+	if room_technical is Dictionary:
+		var cleanup = room_technical.get("assignment_cleanup", {})
+		if cleanup is Dictionary and int(cleanup.get("count", 0)) > 0:
+			lines.append("Uzavreté izby zrušili priradenie rezervácií: " + str(int(cleanup.get("count", 0))))
+	var repair_warnings = summary.get("room_repair_warnings", [])
+	if repair_warnings is Array and not repair_warnings.is_empty():
+		for warning in repair_warnings:
+			if warning is Dictionary:
+				lines.append("Nutná oprava izby č." + str(int(warning.get("room", 0))) + " (" + str(int(round(float(warning.get("condition", 0.0))))) + "/100), cena: " + format_table_price(float(warning.get("cost", 0.0))))
 	if int(summary.get("housekeeping_deferred_rooms", 0)) > 0:
 		lines.append("Neupratané izby prenesené do ďalšieho dňa: " + str(int(summary.get("housekeeping_deferred_rooms", 0))) + " (" + format_hours(float(summary.get("housekeeping_deferred_hours", 0.0))) + ")")
+	var employee_daily = summary.get("employee_daily", {})
+	if employee_daily is Dictionary:
+		var resigned = employee_daily.get("resigned", [])
+		if resigned is Array and not resigned.is_empty():
+			lines.append("Výpovede zamestnancov: " + join_employee_names(resigned))
 	if int(summary.get("rejected_removed", 0)) > 0:
 		lines.append("Vymazané odmietnuté rezervácie: " + str(int(summary.get("rejected_removed", 0))))
 	if int(summary.get("old_removed", 0)) > 0:
@@ -293,6 +320,16 @@ func build_next_day_summary_text(summary: Dictionary) -> String:
 		for event in events:
 			lines.append("- " + str(event))
 	return "\n".join(lines)
+
+
+func join_employee_names(items: Array) -> String:
+	var names = []
+	for item in items:
+		if item is Dictionary:
+			names.append(str(item.get("name", "")))
+		else:
+			names.append(str(item))
+	return ", ".join(names)
 
 
 func show_next_day_error(text: String):
@@ -309,6 +346,16 @@ func recalculate_average_hotel_rating():
 	else:
 		average_hotel_rating = INITIAL_RATING_VALUE
 	update_global_rating_label()
+
+
+func sync_average_hotel_rating_from_manager():
+	if hotel_manager != null and hotel_manager.has_method("get_average_hotel_rating"):
+		average_hotel_rating = float(hotel_manager.get_average_hotel_rating())
+	elif ratings_manager != null and ratings_manager.has_method("get_average_hotel_rating"):
+		average_hotel_rating = float(ratings_manager.get_average_hotel_rating())
+	else:
+		average_hotel_rating = INITIAL_RATING_VALUE
+
 
 func format_rating_value(value: float) -> String:
 	return ("%.2f" % value).replace(".", ",")
@@ -556,6 +603,9 @@ func update_calendar_room_filter_buttons():
 
 
 func setup_reservations_scroll():
+	var title = reservations_screen.get_node_or_null("Title")
+	if title != null:
+		title.visible = false
 	if reservations_scroll == null:
 		return
 	reservations_header_scroll = reservations_screen.get_node_or_null("ReservationsHeaderScroll")
@@ -587,6 +637,9 @@ func setup_reservations_scroll():
 
 
 func setup_employees_layout():
+	var title = employees_screen.get_node_or_null("Title")
+	if title != null:
+		title.visible = false
 	if employees_ui != null and employees_ui.has_method("setup_layout"):
 		employees_ui.setup_layout()
 
@@ -767,7 +820,7 @@ func _on_finance_rooms_changed():
 	performance_debug_enabled = true
 	setup_assignment_manager()
 	build_calendar_model()
-	refresh_all_views()
+	refresh_active_view()
 	performance_debug_enabled = previous_perf_debug
 	print("ui perf: finance rooms_changed total ", Time.get_ticks_msec() - start, " ms")
 
@@ -778,7 +831,7 @@ func _on_rooms_manager_changed():
 	performance_debug_enabled = true
 	setup_assignment_manager()
 	build_calendar_model()
-	refresh_all_views()
+	refresh_active_view()
 	performance_debug_enabled = previous_perf_debug
 	print("ui perf: rooms_changed total ", Time.get_ticks_msec() - start, " ms")
 
@@ -805,6 +858,7 @@ func update_global_date_label():
 func update_global_rating_label():
 	if hotel_rating_label == null:
 		return
+	sync_average_hotel_rating_from_manager()
 	hotel_rating_label.text = "★ " + format_rating_value(average_hotel_rating)
 
 
@@ -896,6 +950,26 @@ func refresh_all_views():
 	start = Time.get_ticks_msec() if performance_debug_enabled else 0
 	populate_employees_view()
 	log_performance_step("employees view", start)
+	update_global_balance_label()
+
+
+func refresh_active_view():
+	var start = Time.get_ticks_msec() if performance_debug_enabled else 0
+	match active_screen:
+		"calendar":
+			populate_calendar_view()
+			log_performance_step("calendar view", start)
+		"reservations":
+			populate_reservations_view()
+			log_performance_step("reservations view", start)
+		"employees":
+			populate_employees_view()
+			log_performance_step("employees view", start)
+		"finance":
+			if finance_content != null and finance_content.has_method("refresh_finances"):
+				finance_content.refresh_finances()
+			log_performance_step("finance view", start)
+	update_global_balance_label()
 
 
 func log_performance_step(label: String, start_msec: int):
@@ -1099,12 +1173,14 @@ func add_grid_label(parent: Node, text: String, min_size: Vector2, bg_color, thi
 	return label
 
 func show_screen(screen_name: String):
+	active_screen = screen_name
 	update_global_balance_label()
 	calendar_screen.visible = screen_name == "calendar"
 	reservations_screen.visible = screen_name == "reservations"
 	employees_screen.visible = screen_name == "employees"
 	finance_screen.visible = screen_name == "finance"
 	settings_screen.visible = screen_name == "settings"
+	refresh_active_view()
 	update_bottom_nav_active(screen_name)
 	print("ui debug: prepnutá obrazovka: ", screen_name)
 

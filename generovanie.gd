@@ -283,8 +283,6 @@ func validate_room_type_distribution(distribution) -> bool:
 	if not (distribution is Dictionary):
 		push_error("typ_izby_distribution nie je Dictionary")
 		return false
-	if not validate_distribution(distribution.get("category_distribution", []), "standard izby"):
-		return false
 	if not (distribution.get("available_room_offers", []) is Array):
 		push_error("typ_izby_distribution nema available_room_offers")
 		return false
@@ -446,18 +444,7 @@ func build_large_group_requested_room(request_kind: String, guest_count: int) ->
 			return build_requested_room_from_offer(room_offer)
 	var room_type = select_large_group_request_room_type()
 	var offer = select_available_room_offer(room_type)
-	var requested = {
-		"type": room_type,
-		"category": str(offer.get("category", room_type_distribution.get("default_category", "standard"))),
-		"level": int(offer.get("level", room_type_distribution.get("default_level", 1))),
-		"currency": "EUR"
-	}
-	if request_kind == "type" or request_kind == "room":
-		requested.erase("category")
-		requested.erase("level")
-	elif request_kind == "standard":
-		requested.erase("level")
-	return requested
+	return build_type_room_request_from_offer(offer, room_type)
 
 
 func select_large_group_request_room_type() -> String:
@@ -511,20 +498,7 @@ func build_room_request_by_kind(request_kind: String, rooms: Array, guest_count:
 	for room in rooms:
 		var room_type = str(room.get("type", "double"))
 		var offer = select_available_room_offer(room_type)
-		var requested = {
-			"type": room_type,
-			"category": str(offer.get("category", room_type_distribution.get("default_category", "standard"))),
-			"level": int(offer.get("level", room_type_distribution.get("default_level", 1))),
-			"currency": "EUR"
-		}
-		if request_kind == "type":
-			requested.erase("category")
-			requested.erase("level")
-		elif request_kind == "standard":
-			requested.erase("level")
-		if offer.has("number") and request_kind == "room":
-			requested["number"] = int(offer["number"])
-		result.append(requested)
+		result.append(build_type_room_request_from_offer(offer, room_type))
 	return result
 
 
@@ -566,19 +540,29 @@ func get_room_type_capacity(room_type: String) -> int:
 func get_room_layout_option(guest_count: int):
 	for rule in room_type_distribution.get("layouts_by_guest_count", []):
 		if int(rule.get("guest_count", 0)) == guest_count:
-			var valid_options = []
-			for option in rule.get("options", []):
-				if room_layout_is_available(option):
-					valid_options.append(option)
-			if valid_options.is_empty():
+			var options = rule.get("options", [])
+			if not (options is Array) or options.is_empty():
 				return null
-			return weighted_random_entry(valid_options)
+			var selected = weighted_random_entry(options)
+			if selected != null and room_layout_is_available(selected):
+				return selected
+			var default_option = options[0]
+			if room_layout_is_available(default_option):
+				return default_option
+			for option in options:
+				if room_layout_is_available(option):
+					return option
+			return null
 	return null
 
 
 func room_layout_is_available(option: Dictionary) -> bool:
+	var required_counts = {}
 	for entry in option.get("rooms", []):
-		if not has_available_room_offer(str(entry.get("type", "double"))):
+		var room_type = str(entry.get("type", "double"))
+		required_counts[room_type] = int(required_counts.get(room_type, 0)) + int(entry.get("count", 1))
+	for room_type in required_counts.keys():
+		if get_available_room_offers(str(room_type)).size() < int(required_counts[room_type]):
 			return false
 	return true
 
@@ -608,11 +592,19 @@ func build_requested_room(room_type: String) -> Dictionary:
 	return build_requested_room_from_offer(offer)
 
 
+func build_type_room_request_from_offer(offer: Dictionary, room_type: String) -> Dictionary:
+	return {
+		"type": str(offer.get("type", room_type)),
+		"base_price_per_night": round_money(float(offer.get("base_price_per_night", 0.0))),
+		"currency": "EUR"
+	}
+
+
 func build_requested_room_from_offer(offer: Dictionary) -> Dictionary:
 	return {
 		"type": str(offer.get("type", "double")),
-		"category": str(offer.get("category", room_type_distribution.get("default_category", "standard"))),
-		"level": int(offer.get("level", room_type_distribution.get("default_level", 1))),
+		"category": str(offer.get("category", "standard")),
+		"level": int(offer.get("level", 1)),
 		"number": int(offer.get("number", 0)),
 		"base_price_per_night": round_money(float(offer.get("base_price_per_night", 0.0))),
 		"currency": "EUR"
@@ -625,32 +617,11 @@ func select_available_room_offer(room_type: String) -> Dictionary:
 		push_error("Hotel nema odomknuty typ izby: " + room_type)
 		return {
 			"type": room_type,
-			"category": room_type_distribution.get("default_category", "standard"),
-			"level": room_type_distribution.get("default_level", 1),
+			"category": "standard",
+			"level": 1,
 			"base_price_per_night": 0.0
 		}
-	var category_options = []
-	for category_rule in room_type_distribution.get("category_distribution", []):
-		var category = str(category_rule.get("category", "standard"))
-		var matching_offers = []
-		for offer in offers:
-			if str(offer.get("category", "standard")) == category:
-				matching_offers.append(offer)
-		if not matching_offers.is_empty():
-			category_options.append({
-				"offers": matching_offers,
-				"chance": float(category_rule.get("chance", 0.0))
-			})
-	if category_options.is_empty():
-		return offers[0]
-	var selected = weighted_random_entry(category_options)
-	if selected == null:
-		return offers[0]
-	var offer_options = []
-	for offer in selected["offers"]:
-		offer_options.append({"offer": offer, "chance": 1.0})
-	var selected_offer = weighted_random_entry(offer_options)
-	return selected_offer["offer"] if selected_offer != null else selected["offers"][0]
+	return offers[0]
 
 
 func get_available_room_offers(room_type: String) -> Array:
@@ -827,28 +798,11 @@ func format_room_request(rooms: Array, request_kind = "type") -> String:
 func get_room_request_label(room: Dictionary, request_kind: String) -> String:
 	if request_kind == "room" and int(room.get("number", 0)) > 0:
 		return "izba " + str(int(room["number"]))
-	var label = get_room_type_label(str(room.get("type", "double")))
-	if request_kind == "standard" or request_kind == "level":
-		label += " " + get_room_category_short_label(str(room.get("category", "standard")))
-	if request_kind == "level":
-		label += " " + str(int(room.get("level", 1)))
-	return label
+	return get_room_type_label(str(room.get("type", "double")))
 
 
 func get_room_type_label(room_type: String) -> String:
 	return str(room_type_distribution.get("room_type_labels", {}).get(room_type, room_type))
-
-
-func get_room_category_short_label(category: String) -> String:
-	match category:
-		"standard":
-			return "st"
-		"superior":
-			return "sup"
-		"deluxe":
-			return "dl"
-		_:
-			return category
 
 
 func format_services(service_data: Dictionary) -> String:
