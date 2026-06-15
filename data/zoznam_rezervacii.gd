@@ -4,7 +4,12 @@ var all_reservations = []
 var today_new_reservations = []
 var start_boost_used = false
 
-const START_BOOST_RESERVATION_COUNT = 15
+const STATUS_REJECTED_TODAY = "rejected_today"
+const STATUS_CONFIRMED_REJECTION_PENDING = "confirmed_rejection_pending"
+const STATUS_CONFIRMED_REJECTED = "confirmed_rejected"
+const CONFIRMED_REJECTION_REVIEW_CHANCE = 0.15
+
+const START_BOOST_RESERVATION_COUNT = 10
 const START_BOOST_YEAR = 2000
 const START_BOOST_MONTH = 1
 const START_BOOST_ARRIVAL_MIN_DAY = 2
@@ -146,7 +151,11 @@ func get_reservation_sort_category(reservation: Dictionary) -> int:
 	var departure = int(reservation.get("stay", {}).get("departure", 0))
 	if is_today_new_reservation(reservation):
 		return 0
-	if not has_assigned_room(reservation) or str(reservation.get("status", "")) == "rejected_today":
+	if is_permanently_rejected_reservation(reservation):
+		return 6
+	if is_pending_confirmed_rejection(reservation):
+		return 1
+	if not has_assigned_room(reservation) or is_temporary_rejected_reservation(reservation):
 		return 1
 	if arrival == today:
 		return 2
@@ -189,6 +198,10 @@ func get_assigned_room_numbers(reservation: Dictionary) -> Array:
 
 
 func is_room_available_for_reservation(room_number: int, reservation: Dictionary) -> bool:
+	var calendar = get_node_or_null("/root/HotelManagement/Kalendar")
+	if calendar != null and calendar.has_method("is_room_blocked_for_reservation"):
+		if bool(calendar.is_room_blocked_for_reservation(room_number, reservation)):
+			return false
 	var target_slots = get_reservation_slots(reservation)
 	for other in all_reservations:
 		if int(other.get("id", -1)) == int(reservation.get("id", -2)):
@@ -244,13 +257,26 @@ func has_unresolved_reservations(room_completion_checker: Callable) -> bool:
 
 
 func is_rejected_reservation(reservation: Dictionary) -> bool:
-	return str(reservation.get("status", "")) == "rejected_today"
+	var status = str(reservation.get("status", ""))
+	return status == STATUS_REJECTED_TODAY or status == STATUS_CONFIRMED_REJECTION_PENDING or status == STATUS_CONFIRMED_REJECTED
+
+
+func is_temporary_rejected_reservation(reservation: Dictionary) -> bool:
+	return str(reservation.get("status", "")) == STATUS_REJECTED_TODAY
+
+
+func is_pending_confirmed_rejection(reservation: Dictionary) -> bool:
+	return str(reservation.get("status", "")) == STATUS_CONFIRMED_REJECTION_PENDING
+
+
+func is_permanently_rejected_reservation(reservation: Dictionary) -> bool:
+	return str(reservation.get("status", "")) == STATUS_CONFIRMED_REJECTED
 
 
 func remove_rejected_reservations() -> Array:
 	var removed = []
 	for i in range(all_reservations.size() - 1, -1, -1):
-		if is_rejected_reservation(all_reservations[i]):
+		if is_temporary_rejected_reservation(all_reservations[i]):
 			removed.append(all_reservations[i])
 			all_reservations.remove_at(i)
 	remove_reservations_from_array_by_ids(today_new_reservations, get_reservation_ids(removed))
@@ -274,8 +300,11 @@ func remove_old_checked_out_reservations(current_date: int, history_months: int)
 
 
 func should_remove_old_checked_out_reservation(reservation: Dictionary, cutoff: int) -> bool:
-	if is_rejected_reservation(reservation):
+	if is_temporary_rejected_reservation(reservation) or is_pending_confirmed_rejection(reservation):
 		return false
+	if is_permanently_rejected_reservation(reservation):
+		var finalized_on = int(reservation.get("rejection_finalized_on", 0))
+		return finalized_on > 0 and finalized_on < cutoff
 	var departure = int(reservation.get("stay", {}).get("departure", 0))
 	return departure > 0 and departure < cutoff
 
@@ -340,6 +369,61 @@ func process_departures_for_date(date: int, total_price_getter: Callable, review
 		"reviews": review_count,
 		"reservations": departed_reservations
 	}
+
+
+func process_confirmed_rejections_for_date(date: int) -> Dictionary:
+	var finalized_count = 0
+	var review_count = 0
+	var finalized_reservations = []
+	for reservation in all_reservations:
+		if not is_pending_confirmed_rejection(reservation):
+			continue
+		reservation["status"] = STATUS_CONFIRMED_REJECTED
+		reservation["assigned_rooms"] = []
+		reservation["rejection_finalized_on"] = date
+		zero_reservation_prices(reservation)
+		if maybe_create_confirmed_rejection_review(reservation):
+			review_count += 1
+		finalized_count += 1
+		finalized_reservations.append(reservation)
+	if finalized_count > 0:
+		print("zoznam rezervacii debug: definitivne odmietnute potvrdene rezervacie: ", finalized_count, ", negativne recenzie: ", review_count)
+	return {
+		"count": finalized_count,
+		"reviews": review_count,
+		"reservations": finalized_reservations
+	}
+
+
+func zero_reservation_prices(reservation: Dictionary):
+	var prices = reservation.get("prices", {})
+	prices["breakfast"] = 0.0
+	prices["dinner"] = 0.0
+	prices["accommodation"] = 0.0
+	prices["accommodation_per_night"] = 0.0
+	prices["extras"] = 0.0
+	prices["total"] = 0.0
+	prices["accommodation_locked"] = true
+	reservation["prices"] = prices
+
+
+func maybe_create_confirmed_rejection_review(reservation: Dictionary) -> bool:
+	if reservation.has("review"):
+		return bool(reservation.get("review", {}).get("left", false))
+	if randf() > CONFIRMED_REJECTION_REVIEW_CHANCE:
+		reservation["review"] = {
+			"left": false,
+			"group": "zrusena potvrdena rezervacia",
+			"requirements_fulfilled": false
+		}
+		return false
+	reservation["review"] = {
+		"left": true,
+		"rating": 1.0,
+		"group": "zrusena potvrdena rezervacia",
+		"requirements_fulfilled": false
+	}
+	return true
 
 
 func get_reservation_ids(source: Array) -> Array:
@@ -407,6 +491,8 @@ func get_first_assigned_room_number(reservation: Dictionary) -> int:
 
 
 func get_room_text(reservation: Dictionary) -> String:
+	if is_rejected_reservation(reservation):
+		return "odmietnutá"
 	if not has_assigned_room(reservation):
 		return "bez izby"
 	return str(get_first_assigned_room_number(reservation))
@@ -431,7 +517,3 @@ func format_reservation_row(reservation: Dictionary) -> String:
 		generator.format_price(float(reservation["prices"]["total"])),
 		str(reservation.get("status", "new"))
 	]
-
-
-func apply_upgrade_effect(effect: Dictionary):
-	print("zoznam rezervacii debug: efekt vylepsenia pripraveny: ", effect)

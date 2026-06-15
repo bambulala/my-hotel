@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://cavluebj6x73r"]
 
 [ext_resource type="Script" uid="uid://i1tvhtbdya0y" path="res://ui_main.gd" id="1_b3bc3"]
-[ext_resource type="PackedScene" path="res://financie.tscn" id="2_financie"]
+[ext_resource type="Script" path="res://ui_financie.gd" id="2_ui_financie"]
 [ext_resource type="Script" path="res://ui_signaly_tlacidiel.gd" id="3_ui_signaly"]
 [ext_resource type="Script" path="res://priradovanie_rezervacii.gd" id="4_priradovanie"]
 [ext_resource type="Script" path="res://ui_rezervacie.gd" id="5_ui_rezervacie"]
@@ -138,9 +138,15 @@ visible = false
 layout_mode = 2
 columns = 4
 
-[node name="FinanceContent" parent="Root/MainLayout/Screens/FinanceScreen" instance=ExtResource("2_financie")]
+[node name="UiFinancie" type="Control" parent="Root/MainLayout/Screens/FinanceScreen"]
 layout_mode = 2
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 size_flags_vertical = 3
+script = ExtResource("2_ui_financie")
 
 [node name="SettingsScreen" type="VBoxContainer" parent="Root/MainLayout/Screens"]
 visible = false

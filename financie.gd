@@ -1,4 +1,4 @@
-extends Control
+extends Node
 
 signal balance_changed(value)
 signal rooms_changed
@@ -9,11 +9,22 @@ const FINANCE_START_YEAR = 2000
 const FINANCE_START_MONTH = 1
 const ROOM_NIGHT_VARIABLE_COST = 0.50
 const ROOM_NIGHT_FIXED_COST = 2.0
-const ENERGY_COST = 1000.0
-const SEASONAL_MULTIPLIER = 0.7
+const ENERGY_BASE_MONTHLY_COST = 450.0
+const ENERGY_ROOM_MONTHLY_COST = 20.0
+const ENERGY_FLOOR_MONTHLY_COST = 50.0
+const ENERGY_ANNUAL_GROWTH = 1.03
+const ENERGY_STEP_YEAR_PERIOD = 5
+const ENERGY_STEP_GROWTH_MIN = 0.05
+const ENERGY_STEP_GROWTH_MAX = 0.10
+const SEASONAL_BASE_MONTHLY_COST = 700.0
+const SEASONAL_ROOM_MONTHLY_COST = 50.0
+const SEASONAL_FLOOR_MONTHLY_COST = 50.0
+const SEASONAL_ANNUAL_GROWTH = 1.04
+const SEASONAL_STEP_YEAR_PERIOD = 3
+const SEASONAL_STEP_GROWTH_MIN = 0.10
+const SEASONAL_STEP_GROWTH_MAX = 0.25
 const TAX_RATE = 0.15
 const KITCHEN_COST_RATE = 0.35
-const MEAL_PRICE_ANNUAL_GROWTH = 1.073
 const MEAL_PRICE_MIN_RATIO = 0.0
 const MEAL_PRICE_MAX_RATIO = 2.0
 const MEAL_DEMAND_TOP_BASE = 0.50
@@ -38,6 +49,17 @@ const LOAN_OPTIONS = [
 	{"amount": 500000.0, "payment": 3950.0, "months": 240, "total": 948000.0},
 	{"amount": 1000000.0, "payment": 6250.0, "months": 300, "total": 1875000.0}
 ]
+const LOAN_UNLOCK_REPAID_THRESHOLDS = {
+	75000.0: 10000.0,
+	100000.0: 10000.0,
+	150000.0: 50000.0,
+	200000.0: 50000.0,
+	300000.0: 50000.0,
+	500000.0: 200000.0,
+	1000000.0: 200000.0
+}
+const LOAN_PREPAY_WAIT_MONTHS = 3
+const LOAN_NEW_WAIT_MONTHS_AFTER_REPAY = 1
 var reservation_source
 var rooms_manager
 var advertisement_manager
@@ -51,6 +73,9 @@ var meal_prices = {
 	"dinner": 4.0
 }
 var loans = []
+var total_loan_repaid = 0.0
+var recorded_loan_repayments_by_month = {}
+var next_loan_available_timestamp = 0
 var bankruptcy_warning_active = false
 var monthly_investments = {}
 var monthly_random_expenses = {}
@@ -63,6 +88,17 @@ var monthly_kitchen_expense = {}
 var recorded_departure_reservation_ids = {}
 var recorded_kitchen_days = {}
 var sealed_month_data = {}
+var energy_expansion_events = []
+var energy_year_growth_log = {
+	FINANCE_START_YEAR: {
+		"energy_multiplier": 1.0,
+		"seasonal_multiplier": 1.0,
+		"energy_cumulative": 1.0,
+		"seasonal_cumulative": 1.0,
+		"energy_step": 0.0,
+		"seasonal_step": 0.0
+	}
+}
 var finance_ui
 
 
@@ -93,12 +129,23 @@ func setup_data_sources():
 func setup_finance_ui():
 	finance_ui = get_node_or_null("UiFinancie")
 	if finance_ui == null:
-		push_error("financie debug: UiFinancie node chyba v scene financie")
 		return
-	if finance_ui.has_method("setup"):
-		finance_ui.setup(self)
-	if finance_ui.has_method("build_ui"):
-		finance_ui.build_ui()
+	connect_finance_ui(finance_ui)
+
+
+func set_finance_ui(ui_node):
+	finance_ui = ui_node
+	connect_finance_ui(finance_ui)
+	refresh_finances()
+
+
+func connect_finance_ui(ui_node):
+	if ui_node == null:
+		return
+	if ui_node.has_method("setup"):
+		ui_node.setup(self)
+	if ui_node.has_method("build_ui"):
+		ui_node.build_ui()
 
 
 
@@ -165,10 +212,10 @@ func calculate_month_finance_data(year: int, month: int, running_balance: float)
 	var investments = round_money(get_monthly_investment(year, month))
 	var advertising = round_money(get_monthly_advertising(year, month))
 	var random_expense = round_money(get_monthly_random_expense(year, month))
-	var energy = round_money(ENERGY_COST * get_maintenance_energy_multiplier())
+	var energy = round_money(calculate_energy_cost(year, month))
 	var salaries = round_money(calculate_employee_salaries(year, month))
 	var contributions = round_money(calculate_employee_contributions(year, month) * get_economy_contribution_multiplier())
-	var seasonal = round_money(energy * SEASONAL_MULTIPLIER) if is_heating_season(month) else 0.0
+	var seasonal = round_money(calculate_seasonal_energy_cost(year, month)) if is_heating_season(month) else 0.0
 	var taxes = round_money((income_accommodation + income_external) * TAX_RATE * get_economy_tax_multiplier())
 	var repayments = round_money(calculate_loan_repayments(year, month))
 	var immediate_profit = round_money(income_accommodation + income_external + loans_and_grants - room_night_expense - investments - advertising - random_expense)
@@ -201,6 +248,298 @@ func calculate_month_finance_data(year: int, month: int, running_balance: float)
 	}
 
 
+func get_finance_row_tooltip(row_key: String, year = -1, month = -1) -> String:
+	var target_year = int(year)
+	var target_month = int(month)
+	if target_year < 0 or target_month < 0:
+		var today = Datum.get_date_dict()
+		target_year = int(today["year"])
+		target_month = int(today["month"])
+	var data = get_month_finance_data_for_tooltip(target_year, target_month)
+	var lines = PackedStringArray()
+	lines.append(get_finance_row_description(row_key))
+	lines.append("----------------")
+	lines.append("Aktuálny mesiac: " + get_month_header({"year": target_year, "month": target_month}))
+	for detail in get_finance_row_detail_lines(row_key, target_year, target_month, data):
+		lines.append(detail)
+	return "\n".join(lines)
+
+
+func get_month_finance_data_for_tooltip(year: int, month: int) -> Dictionary:
+	var month_data = build_finance_data_until(year, month)
+	for i in range(month_data.size() - 1, -1, -1):
+		var data = month_data[i]
+		if int(data.get("year", 0)) == year and int(data.get("month", 0)) == month:
+			return data
+	return calculate_month_finance_data(year, month, current_balance)
+
+
+func get_finance_row_description(row_key: String) -> String:
+	match row_key:
+		"opening_balance":
+			return "Zostatok prenesený zo začiatku mesiaca, teda koncový zostatok predchádzajúceho mesiaca."
+		"income_accommodation":
+			return "Súčet celkových cien pobytov hostí, ktorí v tomto mesiaci odišli z hotela."
+		"income_external":
+			return "Tržby od externých hostí za hotelové služby mimo ubytovaných hostí."
+		"loans_and_grants":
+			return "Jednorazové príjmy z pôžičiek, dotácií a debug pridaných peňazí v danom mesiaci."
+		"room_night_expense":
+			return "Prevádzkové výdaje za izbonoci pri odchádzajúcich rezerváciách. Vzorec za rezerváciu: (počet nocí - 1) x počet izieb x ročná sadzba upratania + ročný fix odchodu."
+		"energy":
+			return "Mesačné energie. Skladajú sa zo základnej ceny, rozšírení hotela a znížení cez údržbu."
+		"kitchen":
+			return "Náklady kuchyne na suroviny a energie pre stravu. Počíta sa 35 % z ceny objednaných raňajok a večerí."
+		"salaries":
+			return "Predpokladané alebo uzavreté mzdy zamestnancov podľa odpracovaných hodín, dovoleniek, PN, príplatkov a prémií."
+		"contributions":
+			return "Odvody za zamestnancov vypočítané zo mzdy a odvodového základu, vrátane BOZP školení."
+		"seasonal":
+			return "Sezónne náklady na kúrenie v mesiacoch november až apríl."
+		"random_expense":
+			return "Kumulované náhodné výdavky a externé výpomoci zaplatené počas mesiaca."
+		"taxes":
+			return "Daň z tržieb: (tržba z ubytovania + tržba externí) x 15 %, upravené efektmi ekonómky."
+		"investments":
+			return "Okamžite zaplatené investície: izby, vylepšenia, odomknutia oddelení a podobné nákupy."
+		"advertising":
+			return "Okamžite zaplatené reklamné kampane v danom mesiaci."
+		"repayments":
+			return "Mesačná splátka alebo predčasné splatenie aktívnej pôžičky."
+		"net_profit":
+			return "Čistý zisk mesiaca: okamžité príjmy a výdavky mínus mesačné paušálne výdavky."
+		"closing_balance":
+			return "Predpokladaný koncový zostatok po započítaní všetkých príjmov, okamžitých výdavkov a paušálnych mesačných platieb."
+	return "Finančná položka v mesačnej tabuľke."
+
+
+func get_finance_row_detail_lines(row_key: String, year: int, month: int, data: Dictionary) -> PackedStringArray:
+	match row_key:
+		"opening_balance":
+			return money_detail_lines([["Počiatočný zostatok mesiaca", float(data.get("opening_balance", 0.0))]])
+		"income_accommodation":
+			return money_detail_lines([["Kumulovaná tržba z odchodov hostí", float(data.get("income_accommodation", 0.0))]])
+		"income_external":
+			return money_detail_lines([["Kumulovaná tržba externých hostí", float(data.get("income_external", 0.0))]])
+		"loans_and_grants":
+			return get_loan_income_detail_lines(year, month)
+		"room_night_expense":
+			return money_detail_lines([
+				["Kumulované výdaje za odídené rezervácie", float(data.get("room_night_expense", 0.0))],
+				["Fix za odchod izby v tomto roku", get_room_night_fixed_cost_for_year(year)],
+				["Upratanie počas pobytu / izba / noc v tomto roku", get_room_night_variable_cost_for_year(year)]
+			])
+		"energy":
+			return get_energy_detail_lines(year, month)
+		"kitchen":
+			return get_kitchen_detail_lines(year, month, data)
+		"salaries":
+			return get_salary_detail_lines(year, month)
+		"contributions":
+			return get_contribution_detail_lines(year, month, data)
+		"seasonal":
+			return get_seasonal_detail_lines(year, month)
+		"random_expense":
+			return money_detail_lines([["Kumulované náhodné výdavky", float(data.get("random_expense", 0.0))]])
+		"taxes":
+			return get_tax_detail_lines(data)
+		"investments":
+			return money_detail_lines([["Kumulované investície", float(data.get("investments", 0.0))]])
+		"advertising":
+			return money_detail_lines([["Kumulovaná reklama", float(data.get("advertising", 0.0))]])
+		"repayments":
+			return get_repayment_detail_lines(year, month, data)
+		"net_profit":
+			return get_net_profit_detail_lines(data)
+		"closing_balance":
+			return get_closing_balance_detail_lines(data)
+	return money_detail_lines([["Suma", float(data.get(row_key, 0.0))]])
+
+
+func money_detail_lines(items: Array) -> PackedStringArray:
+	var lines = PackedStringArray()
+	for item in items:
+		if not (item is Array) or item.size() < 2:
+			continue
+		lines.append(str(item[0]) + ": " + format_money(float(item[1])))
+	return lines
+
+
+func get_loan_income_detail_lines(year: int, month: int) -> PackedStringArray:
+	var lines = PackedStringArray()
+	var debug_grant = get_monthly_debug_grant(year, month)
+	lines.append("Debug dotácie/pridané peniaze: " + format_money(debug_grant))
+	var loans_total = 0.0
+	for loan in loans:
+		if int(loan.get("start_year", 0)) == year and int(loan.get("start_month", 0)) == month:
+			var amount = float(loan.get("amount", 0.0))
+			loans_total += amount
+			lines.append("Pôžička " + format_money(amount) + ": " + format_money(amount))
+	lines.append("Spolu: " + format_money(debug_grant + loans_total))
+	return lines
+
+
+func get_energy_detail_lines(year: int, month: int) -> PackedStringArray:
+	var base = get_energy_base_for_year(year)
+	var expansions = get_energy_expansion_total(year, month)
+	var multiplier = get_maintenance_energy_multiplier()
+	var total = calculate_energy_cost(year, month)
+	var lines = PackedStringArray()
+	lines.append("Základ energií pre rok: " + format_money(base))
+	lines.append("Rozšírenia hotela: " + format_money(expansions))
+	lines.append("Koeficient údržby: x" + str(multiplier))
+	lines.append("Spolu: " + format_money(total))
+	return lines
+
+
+func get_seasonal_detail_lines(year: int, month: int) -> PackedStringArray:
+	var lines = PackedStringArray()
+	if not is_heating_season(month):
+		lines.append("Mimo vykurovacej sezóny: " + format_money(0.0))
+		return lines
+	var base = get_seasonal_base_for_year(year)
+	var expansions = get_seasonal_expansion_total(year, month)
+	var multiplier = get_maintenance_energy_multiplier()
+	var total = calculate_seasonal_energy_cost(year, month)
+	lines.append("Základ kúrenia pre rok: " + format_money(base))
+	lines.append("Rozšírenia hotela: " + format_money(expansions))
+	lines.append("Koeficient údržby: x" + str(multiplier))
+	lines.append("Spolu: " + format_money(total))
+	return lines
+
+
+func get_kitchen_detail_lines(year: int, month: int, data: Dictionary) -> PackedStringArray:
+	var kitchen = float(data.get("kitchen", calculate_kitchen_expense(year, month)))
+	var meal_revenue = round_money(kitchen / KITCHEN_COST_RATE) if KITCHEN_COST_RATE > 0.0 else 0.0
+	var lines = PackedStringArray()
+	lines.append("Tržba stravy použitá na výpočet: " + format_money(meal_revenue))
+	lines.append("Sadzba kuchyne: " + str(KITCHEN_COST_RATE * 100.0) + " %")
+	lines.append("Spolu: " + format_money(kitchen))
+	return lines
+
+
+func get_salary_detail_lines(year: int, month: int) -> PackedStringArray:
+	var summary = get_employee_salary_summary_for_tooltip(year, month)
+	var lines = PackedStringArray()
+	lines.append("Spolu mzdy: " + format_money(float(summary.get("total", 0.0))))
+	append_employee_money_lines(lines, summary.get("employees", []), "total")
+	return lines
+
+
+func get_contribution_detail_lines(year: int, month: int, data: Dictionary) -> PackedStringArray:
+	var summary = get_employee_salary_summary_for_tooltip(year, month)
+	var contribution_base = 0.0
+	for employee_summary in summary.get("employees", []):
+		if employee_summary is Dictionary:
+			contribution_base += float(employee_summary.get("contribution_base", employee_summary.get("total", 0.0)))
+	var safety_training = get_month_safety_training_cost_for_tooltip(year, month)
+	var multiplier = get_economy_contribution_multiplier()
+	var lines = PackedStringArray()
+	lines.append("Odvodový základ zo miezd: " + format_money(contribution_base))
+	lines.append("BOZP školenia: " + format_money(safety_training))
+	lines.append("Koeficient ekonómky: x" + str(multiplier))
+	lines.append("Spolu odvody: " + format_money(float(data.get("contributions", calculate_employee_contributions(year, month) * multiplier))))
+	append_employee_money_lines(lines, summary.get("employees", []), "contribution_base", "odvodový základ")
+	return lines
+
+
+func get_tax_detail_lines(data: Dictionary) -> PackedStringArray:
+	var accommodation = float(data.get("income_accommodation", 0.0))
+	var external = float(data.get("income_external", 0.0))
+	var base = accommodation + external
+	var multiplier = get_economy_tax_multiplier()
+	var lines = PackedStringArray()
+	lines.append("Tržba z ubytovania: " + format_money(accommodation))
+	lines.append("Tržba externí: " + format_money(external))
+	lines.append("Základ dane: " + format_money(base))
+	lines.append("Sadzba: " + str(TAX_RATE * 100.0) + " %")
+	lines.append("Koeficient ekonómky: x" + str(multiplier))
+	lines.append("Spolu: " + format_money(float(data.get("taxes", 0.0))))
+	return lines
+
+
+func get_repayment_detail_lines(year: int, month: int, data: Dictionary) -> PackedStringArray:
+	var lines = PackedStringArray()
+	var current_index = get_month_index(year, month)
+	var total = 0.0
+	for loan in loans:
+		var payment = get_loan_payment_for_month(loan, current_index, year, month)
+		if payment <= 0.0:
+			continue
+		total += payment
+		lines.append("Pôžička " + format_money(float(loan.get("amount", 0.0))) + ": " + format_money(payment))
+	lines.append("Spolu: " + format_money(float(data.get("repayments", total))))
+	return lines
+
+
+func get_loan_payment_for_month(loan: Dictionary, current_index: int, year: int, month: int) -> float:
+	var start_index = get_month_index(int(loan.get("start_year", 0)), int(loan.get("start_month", 1)))
+	var prepaid_index = get_loan_prepaid_index(loan)
+	if prepaid_index >= 0 and current_index == prepaid_index:
+		return float(loan.get("prepaid_amount", 0.0))
+	if current_index <= start_index:
+		return 0.0
+	if prepaid_index >= 0 and current_index >= prepaid_index:
+		return 0.0
+	if current_index <= start_index + int(loan.get("months", 0)):
+		return min(get_loan_effective_payment(loan), get_loan_remaining_before_month(loan, year, month))
+	return 0.0
+
+
+func get_net_profit_detail_lines(data: Dictionary) -> PackedStringArray:
+	var income = float(data.get("income_accommodation", 0.0)) + float(data.get("income_external", 0.0)) + float(data.get("loans_and_grants", 0.0))
+	var immediate_expenses = float(data.get("room_night_expense", 0.0)) + float(data.get("investments", 0.0)) + float(data.get("advertising", 0.0)) + float(data.get("random_expense", 0.0))
+	var deferred = float(data.get("energy", 0.0)) + float(data.get("kitchen", 0.0)) + float(data.get("salaries", 0.0)) + float(data.get("contributions", 0.0)) + float(data.get("seasonal", 0.0)) + float(data.get("taxes", 0.0)) + float(data.get("repayments", 0.0))
+	var lines = PackedStringArray()
+	lines.append("Príjmy: " + format_money(income))
+	lines.append("Okamžité výdavky: " + format_money(immediate_expenses))
+	lines.append("Mesačné paušálne výdavky: " + format_money(deferred))
+	lines.append("Čistý zisk: " + format_money(float(data.get("net_profit", 0.0))))
+	return lines
+
+
+func get_closing_balance_detail_lines(data: Dictionary) -> PackedStringArray:
+	var lines = PackedStringArray()
+	lines.append("Aktuálny zostatok pred paušálmi: " + format_money(float(data.get("actual_balance", 0.0))))
+	var deferred = float(data.get("energy", 0.0)) + float(data.get("kitchen", 0.0)) + float(data.get("salaries", 0.0)) + float(data.get("contributions", 0.0)) + float(data.get("seasonal", 0.0)) + float(data.get("taxes", 0.0)) + float(data.get("repayments", 0.0))
+	lines.append("Paušálne výdavky do konca mesiaca: " + format_money(deferred))
+	lines.append("Koncový zostatok: " + format_money(float(data.get("closing_balance", 0.0))))
+	return lines
+
+
+func get_employee_salary_summary_for_tooltip(year: int, month: int) -> Dictionary:
+	if employees_manager != null and employees_manager.has_method("get_month_salary_summary_for_contributions"):
+		return employees_manager.get_month_salary_summary_for_contributions(year, month)
+	return {"year": year, "month": month, "total": 0.0, "employees": []}
+
+
+func get_month_safety_training_cost_for_tooltip(year: int, month: int) -> float:
+	if employees_manager != null and employees_manager.has_method("get_month_safety_training_cost"):
+		return float(employees_manager.get_month_safety_training_cost(year, month))
+	return 0.0
+
+
+func append_employee_money_lines(lines: PackedStringArray, employees: Array, amount_key: String, label = ""):
+	var count = 0
+	var hidden_count = 0
+	for employee_summary in employees:
+		if not (employee_summary is Dictionary):
+			continue
+		var amount = float(employee_summary.get(amount_key, 0.0))
+		if is_equal_approx(amount, 0.0):
+			continue
+		count += 1
+		if count > 8:
+			hidden_count += 1
+			continue
+		var name = str(employee_summary.get("name", "zamestnanec"))
+		var section = str(employee_summary.get("section", ""))
+		var suffix = " " + label if str(label) != "" else ""
+		lines.append(name + " (" + section + ")" + suffix + ": " + format_money(amount))
+	if hidden_count > 0:
+		lines.append("Ďalší zamestnanci: " + str(hidden_count))
+
+
 func seal_previous_month(current_date: int) -> Dictionary:
 	var previous_month_date = shift_months_from_timestamp(current_date, -1)
 	var d = Time.get_datetime_dict_from_unix_time(previous_month_date)
@@ -217,6 +556,8 @@ func seal_month(year: int, month: int) -> Dictionary:
 	var sealed = month_data[month_data.size() - 1].duplicate(true)
 	sealed["sealed"] = true
 	sealed_month_data[key] = sealed
+	record_loan_repayment_credit(year, month, float(sealed.get("repayments", 0.0)))
+	register_regular_loan_payoffs(year, month)
 	print("financie debug: zapečatený mesiac ", get_month_header(sealed), ", zostatok ", format_money(float(sealed["closing_balance"])))
 	return sealed.duplicate(true)
 
@@ -247,6 +588,136 @@ func calculate_employee_contributions(year: int, month: int) -> float:
 	if employees_manager != null and employees_manager.has_method("get_month_contribution_table_value"):
 		return float(employees_manager.get_month_contribution_table_value(year, month))
 	return 0.0
+
+
+func calculate_energy_cost(year: int, month: int) -> float:
+	return round_money((get_energy_base_for_year(year) + get_energy_expansion_total(year, month)) * get_maintenance_energy_multiplier())
+
+
+func calculate_seasonal_energy_cost(year: int, month: int) -> float:
+	return round_money((get_seasonal_base_for_year(year) + get_seasonal_expansion_total(year, month)) * get_maintenance_energy_multiplier())
+
+
+func ensure_energy_growth_log_to_year(target_year: int):
+	for year in range(FINANCE_START_YEAR + 1, target_year + 1):
+		if energy_year_growth_log.has(year):
+			continue
+		var previous = energy_year_growth_log.get(year - 1, {
+			"energy_cumulative": 1.0,
+			"seasonal_cumulative": 1.0
+		})
+		var energy_multiplier = ENERGY_ANNUAL_GROWTH
+		var seasonal_multiplier = SEASONAL_ANNUAL_GROWTH
+		var years_passed = year - FINANCE_START_YEAR
+		var energy_step = 0.0
+		var seasonal_step = 0.0
+		if years_passed > 0 and years_passed % ENERGY_STEP_YEAR_PERIOD == 0:
+			energy_step = randf_range(ENERGY_STEP_GROWTH_MIN, ENERGY_STEP_GROWTH_MAX)
+			energy_multiplier *= 1.0 + energy_step
+		if years_passed > 0 and years_passed % SEASONAL_STEP_YEAR_PERIOD == 0:
+			seasonal_step = randf_range(SEASONAL_STEP_GROWTH_MIN, SEASONAL_STEP_GROWTH_MAX)
+			seasonal_multiplier *= 1.0 + seasonal_step
+		energy_year_growth_log[year] = {
+			"energy_multiplier": energy_multiplier,
+			"seasonal_multiplier": seasonal_multiplier,
+			"energy_cumulative": round_factor(float(previous.get("energy_cumulative", 1.0)) * energy_multiplier),
+			"seasonal_cumulative": round_factor(float(previous.get("seasonal_cumulative", 1.0)) * seasonal_multiplier),
+			"energy_step": energy_step,
+			"seasonal_step": seasonal_step
+		}
+		print("financie debug: rast energií ", year, ", energie x", energy_multiplier, ", sezónne x", seasonal_multiplier)
+
+
+func get_energy_cumulative_factor(year: int) -> float:
+	ensure_energy_growth_log_to_year(year)
+	return float(energy_year_growth_log.get(year, {}).get("energy_cumulative", 1.0))
+
+
+func get_seasonal_cumulative_factor(year: int) -> float:
+	ensure_energy_growth_log_to_year(year)
+	return float(energy_year_growth_log.get(year, {}).get("seasonal_cumulative", 1.0))
+
+
+func get_energy_base_for_year(year: int) -> float:
+	return round_money(ENERGY_BASE_MONTHLY_COST * get_energy_cumulative_factor(year))
+
+
+func get_seasonal_base_for_year(year: int) -> float:
+	return round_money(SEASONAL_BASE_MONTHLY_COST * get_seasonal_cumulative_factor(year))
+
+
+func get_energy_room_cost_for_year(year: int) -> float:
+	return round_money(ENERGY_ROOM_MONTHLY_COST * get_energy_cumulative_factor(year))
+
+
+func get_energy_floor_cost_for_year(year: int) -> float:
+	return round_money(ENERGY_FLOOR_MONTHLY_COST * get_energy_cumulative_factor(year))
+
+
+func get_seasonal_room_cost_for_year(year: int) -> float:
+	return round_money(SEASONAL_ROOM_MONTHLY_COST * get_seasonal_cumulative_factor(year))
+
+
+func get_seasonal_floor_cost_for_year(year: int) -> float:
+	return round_money(SEASONAL_FLOOR_MONTHLY_COST * get_seasonal_cumulative_factor(year))
+
+
+func get_energy_expansion_total(year: int, month: int) -> float:
+	var total = 0.0
+	var target_index = get_month_index(year, month)
+	for event in energy_expansion_events:
+		if target_index < int(event.get("start_month_index", 0)):
+			continue
+		total += get_energy_event_value_for_year(event, year)
+	return round_money(total)
+
+
+func get_seasonal_expansion_total(year: int, month: int) -> float:
+	var total = 0.0
+	var target_index = get_month_index(year, month)
+	for event in energy_expansion_events:
+		if target_index < int(event.get("start_month_index", 0)):
+			continue
+		total += get_seasonal_event_value_for_year(event, year)
+	return round_money(total)
+
+
+func get_energy_event_value_for_year(event: Dictionary, year: int) -> float:
+	var purchase_year = int(event.get("start_year", FINANCE_START_YEAR))
+	var purchase_factor = max(float(event.get("energy_purchase_factor", get_energy_cumulative_factor(purchase_year))), 0.0001)
+	var year_factor = get_energy_cumulative_factor(year)
+	return round_money(float(event.get("energy_monthly", 0.0)) * year_factor / purchase_factor)
+
+
+func get_seasonal_event_value_for_year(event: Dictionary, year: int) -> float:
+	var purchase_year = int(event.get("start_year", FINANCE_START_YEAR))
+	var purchase_factor = max(float(event.get("seasonal_purchase_factor", get_seasonal_cumulative_factor(purchase_year))), 0.0001)
+	var year_factor = get_seasonal_cumulative_factor(year)
+	return round_money(float(event.get("seasonal_monthly", 0.0)) * year_factor / purchase_factor)
+
+
+func register_room_energy_expansion(room_number: int, opened_new_floor: bool):
+	var today = Datum.get_date_dict()
+	var year = int(today["year"])
+	var month = int(today["month"])
+	var energy_addition = get_energy_room_cost_for_year(year)
+	var seasonal_addition = get_seasonal_room_cost_for_year(year)
+	if opened_new_floor:
+		energy_addition += get_energy_floor_cost_for_year(year)
+		seasonal_addition += get_seasonal_floor_cost_for_year(year)
+	energy_expansion_events.append({
+		"type": "room",
+		"room_number": room_number,
+		"opened_new_floor": opened_new_floor,
+		"start_year": year,
+		"start_month": month,
+		"start_month_index": get_month_index(year, month),
+		"energy_monthly": round_money(energy_addition),
+		"seasonal_monthly": round_money(seasonal_addition),
+		"energy_purchase_factor": get_energy_cumulative_factor(year),
+		"seasonal_purchase_factor": get_seasonal_cumulative_factor(year)
+	})
+	print("financie debug: energia rozšírenie izba ", room_number, " od ", year, "-", month, ", +", format_money(energy_addition), " mesačne, sezónne +", format_money(seasonal_addition), " mesačne")
 
 
 func get_economy_effect() -> Dictionary:
@@ -285,8 +756,19 @@ func calculate_room_night_expense(year: int, month: int) -> float:
 	return get_monthly_room_night_expense(year, month)
 
 
-func calculate_single_room_night_expense(room_count: int, nights: int) -> float:
-	return max(nights - 1, 0) * room_count * ROOM_NIGHT_VARIABLE_COST + ROOM_NIGHT_FIXED_COST
+func calculate_single_room_night_expense(room_count: int, nights: int, year: int = -1) -> float:
+	var target_year = year
+	if target_year < 0:
+		target_year = int(Datum.get_date_dict().get("year", FINANCE_START_YEAR))
+	return round_money(max(nights - 1, 0) * room_count * get_room_night_variable_cost_for_year(target_year) + get_room_night_fixed_cost_for_year(target_year))
+
+
+func get_room_night_variable_cost_for_year(year: int = -1) -> float:
+	return round_money(ROOM_NIGHT_VARIABLE_COST * get_general_price_multiplier(year))
+
+
+func get_room_night_fixed_cost_for_year(year: int = -1) -> float:
+	return round_money(ROOM_NIGHT_FIXED_COST * get_general_price_multiplier(year))
 
 
 func record_departed_reservations(reservations_to_record: Array) -> Dictionary:
@@ -305,7 +787,7 @@ func record_departed_reservations(reservations_to_record: Array) -> Dictionary:
 		var reservation_total = round_money(float(reservation.get("prices", {}).get("total", 0.0)))
 		var room_count = max(get_reservation_room_count(reservation), 1)
 		var nights = int(reservation.get("stay", {}).get("nights", 0))
-		var room_night_cost = round_money(calculate_single_room_night_expense(room_count, nights))
+		var room_night_cost = round_money(calculate_single_room_night_expense(room_count, nights, year))
 		monthly_accommodation_revenue[key] = round_money(float(monthly_accommodation_revenue.get(key, 0.0)) + reservation_total)
 		monthly_room_night_expense[key] = round_money(float(monthly_room_night_expense.get(key, 0.0)) + room_night_cost)
 		if reservation_id >= 0:
@@ -527,6 +1009,22 @@ func get_month_from_month_index(month_index: int) -> int:
 	return int((month_index - 1) % 12) + 1
 
 
+func get_days_in_month(year: int, month: int) -> int:
+	match month:
+		1, 3, 5, 7, 8, 10, 12:
+			return 31
+		4, 6, 9, 11:
+			return 30
+		2:
+			return 29 if is_leap_year(year) else 28
+		_:
+			return 30
+
+
+func is_leap_year(year: int) -> bool:
+	return year % 400 == 0 or (year % 4 == 0 and year % 100 != 0)
+
+
 func shift_months_from_timestamp(timestamp: int, month_delta: int) -> int:
 	var d = Time.get_datetime_dict_from_unix_time(timestamp)
 	var month_index = get_month_index(int(d["year"]), int(d["month"])) + month_delta
@@ -558,6 +1056,39 @@ func get_active_loan() -> Dictionary:
 
 func get_loan_options() -> Array:
 	return LOAN_OPTIONS
+
+
+func get_available_loan_options() -> Array:
+	var result = []
+	for option in LOAN_OPTIONS:
+		if is_loan_option_unlocked(option):
+			result.append(option)
+	return result
+
+
+func is_loan_option_unlocked(loan: Dictionary) -> bool:
+	return total_loan_repaid >= get_loan_unlock_required_repaid(float(loan.get("amount", 0.0)))
+
+
+func get_loan_unlock_required_repaid(amount: float) -> float:
+	return float(LOAN_UNLOCK_REPAID_THRESHOLDS.get(amount, 0.0))
+
+
+func get_next_loan_unlock_remaining() -> float:
+	var next_required = -1.0
+	for option in LOAN_OPTIONS:
+		var required = get_loan_unlock_required_repaid(float(option.get("amount", 0.0)))
+		if required <= total_loan_repaid:
+			continue
+		if next_required < 0.0 or required < next_required:
+			next_required = required
+	if next_required < 0.0:
+		return 0.0
+	return round_money(max(next_required - total_loan_repaid, 0.0))
+
+
+func get_total_loan_repaid() -> float:
+	return total_loan_repaid
 
 
 func should_game_over_before_next_day() -> bool:
@@ -621,6 +1152,98 @@ func get_loan_prepaid_index(loan: Dictionary) -> int:
 	return get_month_index(int(loan["prepaid_year"]), int(loan["prepaid_month"]))
 
 
+func can_take_new_loan() -> bool:
+	return get_new_loan_wait_days() <= 0
+
+
+func get_new_loan_wait_days() -> int:
+	return get_days_until_timestamp(next_loan_available_timestamp)
+
+
+func can_prepay_loan(loan: Dictionary) -> bool:
+	return get_loan_prepay_wait_days(loan) <= 0
+
+
+func get_loan_prepay_wait_days(loan: Dictionary) -> int:
+	return get_days_until_timestamp(get_loan_prepay_available_timestamp(loan))
+
+
+func get_loan_prepay_available_timestamp(loan: Dictionary) -> int:
+	var start_timestamp = get_loan_start_timestamp(loan)
+	return add_months_preserve_day(start_timestamp, LOAN_PREPAY_WAIT_MONTHS)
+
+
+func get_loan_start_timestamp(loan: Dictionary) -> int:
+	if loan.has("start_timestamp"):
+		return int(loan["start_timestamp"])
+	var year = int(loan.get("start_year", FINANCE_START_YEAR))
+	var month = int(loan.get("start_month", FINANCE_START_MONTH))
+	var day = int(loan.get("start_day", 1))
+	day = clamp(day, 1, get_days_in_month(year, month))
+	return Time.get_unix_time_from_datetime_dict({
+		"year": year,
+		"month": month,
+		"day": day,
+		"hour": 0,
+		"minute": 0,
+		"second": 0
+	})
+
+
+func get_days_until_timestamp(target_timestamp: int) -> int:
+	if target_timestamp <= 0:
+		return 0
+	var diff = int(target_timestamp) - int(Datum.get_timestamp())
+	if diff <= 0:
+		return 0
+	return int(ceil(float(diff) / 86400.0))
+
+
+func add_months_preserve_day(timestamp: int, month_delta: int) -> int:
+	var d = Time.get_datetime_dict_from_unix_time(timestamp)
+	var month_index = get_month_index(int(d["year"]), int(d["month"])) + month_delta
+	var year = get_year_from_month_index(month_index)
+	var month = get_month_from_month_index(month_index)
+	var day = min(int(d["day"]), get_days_in_month(year, month))
+	return Time.get_unix_time_from_datetime_dict({
+		"year": year,
+		"month": month,
+		"day": day,
+		"hour": 0,
+		"minute": 0,
+		"second": 0
+	})
+
+
+func set_new_loan_cooldown_after_repayment(year: int, month: int):
+	var cooldown_month_index = get_month_index(year, month) + LOAN_NEW_WAIT_MONTHS_AFTER_REPAY + 1
+	var cooldown_year = get_year_from_month_index(cooldown_month_index)
+	var cooldown_month = get_month_from_month_index(cooldown_month_index)
+	var cooldown_timestamp = Time.get_unix_time_from_datetime_dict({
+		"year": cooldown_year,
+		"month": cooldown_month,
+		"day": 1,
+		"hour": 0,
+		"minute": 0,
+		"second": 0
+	})
+	next_loan_available_timestamp = max(next_loan_available_timestamp, cooldown_timestamp)
+
+
+func register_regular_loan_payoffs(year: int, month: int):
+	for loan in loans:
+		if loan.get("prepaid", false):
+			continue
+		if loan.get("paid_off_recorded", false):
+			continue
+		if get_loan_remaining_total(loan, year, month) > 0.0:
+			continue
+		loan["paid_off_recorded"] = true
+		loan["paid_off_year"] = year
+		loan["paid_off_month"] = month
+		set_new_loan_cooldown_after_repayment(year, month)
+
+
 func get_month_index(year: int, month: int) -> int:
 	return year * 12 + month
 
@@ -646,6 +1269,10 @@ func round_money(value: float) -> float:
 	return round(value * 100.0) / 100.0
 
 
+func round_factor(value: float) -> float:
+	return round(value * 1000000.0) / 1000000.0
+
+
 func get_meal_label(meal_id: String) -> String:
 	match meal_id:
 		"breakfast":
@@ -661,8 +1288,17 @@ func get_meal_recommended_price(meal_id: String, year = -1) -> float:
 	if target_year < 0:
 		target_year = int(Datum.get_date_dict()["year"])
 	var base_price = float(MEAL_BASE_RECOMMENDED_PRICES.get(meal_id, 0.0))
-	var years_passed = max(target_year - FINANCE_START_YEAR, 0)
-	return round_money(base_price * pow(MEAL_PRICE_ANNUAL_GROWTH, years_passed))
+	return round_money(base_price * get_general_price_multiplier(target_year))
+
+
+func get_general_price_multiplier(year: int = -1) -> float:
+	var target_year = int(year)
+	if target_year < 0:
+		target_year = int(Datum.get_date_dict()["year"])
+	var economy = get_node_or_null("/root/HotelManagement/Ekonomika")
+	if economy != null and economy.has_method("get_general_price_multiplier"):
+		return float(economy.get_general_price_multiplier(target_year))
+	return 1.0
 
 
 func get_meal_price(meal_id: String) -> float:
@@ -788,20 +1424,23 @@ func set_room_price_step(value: int):
 
 func get_room_unlock_cost(room_number: int = 0) -> float:
 	if rooms_manager != null and rooms_manager.has_method("get_room_unlock_cost"):
-		return float(rooms_manager.get_room_unlock_cost(room_number))
-	return 1000.0
+		var year = int(Datum.get_date_dict()["year"])
+		return float(rooms_manager.get_room_unlock_cost(room_number, year))
+	return 0.0
 
 
-func get_room_upgrade_cost() -> float:
+func get_room_upgrade_cost(room_number: int = 0) -> float:
 	if rooms_manager != null and rooms_manager.has_method("get_room_upgrade_cost"):
-		return float(rooms_manager.get_room_upgrade_cost())
-	return 1000.0
+		var year = int(Datum.get_date_dict()["year"])
+		return float(rooms_manager.get_room_upgrade_cost(room_number, year))
+	return 0.0
 
 
-func get_room_change_cost() -> float:
+func get_room_change_cost(room_number: int = 0, change_type: String = "bathroom") -> float:
 	if rooms_manager != null and rooms_manager.has_method("get_room_change_cost"):
-		return float(rooms_manager.get_room_change_cost())
-	return 1000.0
+		var year = int(Datum.get_date_dict()["year"])
+		return float(rooms_manager.get_room_change_cost(room_number, year, change_type))
+	return 0.0
 
 
 func get_room_repair_cost(room_number: int) -> float:
@@ -835,17 +1474,26 @@ func show_detail_view(title: String):
 func take_loan(loan: Dictionary) -> bool:
 	if not get_active_loan().is_empty():
 		return false
+	if not can_take_new_loan():
+		return false
+	if not is_loan_option_unlocked(loan):
+		return false
 	var today = Datum.get_date_dict()
 	var stored_loan = loan.duplicate(true)
 	stored_loan["start_year"] = int(today["year"])
 	stored_loan["start_month"] = int(today["month"])
+	stored_loan["start_day"] = int(today["day"])
+	stored_loan["start_timestamp"] = int(Datum.get_timestamp())
 	stored_loan["prepaid"] = false
+	stored_loan["paid_off_recorded"] = false
 	loans.append(stored_loan)
 	refresh_finances()
 	print("financie debug: zobrata pozicka ", format_money(float(stored_loan["amount"])))
 	return true
 
 func prepay_loan(loan: Dictionary) -> bool:
+	if not can_prepay_loan(loan):
+		return false
 	var today = Datum.get_date_dict()
 	var remaining = get_loan_remaining_total(loan, int(today["year"]), int(today["month"]))
 	if current_balance < remaining:
@@ -854,9 +1502,28 @@ func prepay_loan(loan: Dictionary) -> bool:
 	loan["prepaid_year"] = int(today["year"])
 	loan["prepaid_month"] = int(today["month"])
 	loan["prepaid_amount"] = remaining
+	loan["paid_off_recorded"] = true
+	loan["paid_off_year"] = int(today["year"])
+	loan["paid_off_month"] = int(today["month"])
+	record_loan_repayment_credit(int(today["year"]), int(today["month"]), remaining)
+	set_new_loan_cooldown_after_repayment(int(today["year"]), int(today["month"]))
 	refresh_finances()
 	print("financie debug: pozicka splatena ", format_money(remaining))
 	return true
+
+
+func record_loan_repayment_credit(year: int, month: int, amount: float):
+	var rounded_amount = round_money(max(amount, 0.0))
+	if rounded_amount <= 0.0:
+		return
+	var key = get_month_key(year, month)
+	var already_recorded = round_money(float(recorded_loan_repayments_by_month.get(key, 0.0)))
+	var delta = round_money(max(rounded_amount - already_recorded, 0.0))
+	if delta <= 0.0:
+		return
+	recorded_loan_repayments_by_month[key] = round_money(already_recorded + delta)
+	total_loan_repaid = round_money(total_loan_repaid + delta)
+	print("financie debug: banka eviduje splatené pôžičky spolu ", format_money(total_loan_repaid))
 
 func get_room_by_number(room_number: int) -> Dictionary:
 	if rooms_manager != null and rooms_manager.has_method("get_room_by_number"):
@@ -917,7 +1584,7 @@ func buy_room_level_upgrade(room_number: int) -> bool:
 		return false
 	if rooms_manager == null or not rooms_manager.has_method("upgrade_room_level"):
 		return false
-	if not pay_investment(get_room_upgrade_cost()):
+	if not pay_investment(get_room_upgrade_cost(room_number)):
 		return false
 	rooms_manager.upgrade_room_level(room_number)
 	return true
@@ -928,7 +1595,7 @@ func buy_bathroom_change(room_number: int) -> bool:
 		return false
 	if rooms_manager == null or not rooms_manager.has_method("change_room_bathroom"):
 		return false
-	if not pay_investment(get_room_change_cost()):
+	if not pay_investment(get_room_change_cost(room_number, "bathroom")):
 		return false
 	rooms_manager.change_room_bathroom(room_number)
 	return true
@@ -939,7 +1606,7 @@ func buy_bed_change(room_number: int) -> bool:
 		return false
 	if rooms_manager == null or not rooms_manager.has_method("change_room_bed"):
 		return false
-	if not pay_investment(get_room_change_cost()):
+	if not pay_investment(get_room_change_cost(room_number, "bed")):
 		return false
 	rooms_manager.change_room_bed(room_number)
 	return true
@@ -966,10 +1633,13 @@ func buy_room_unlock(room_number: int, bathroom: String, double_bed: bool) -> bo
 		return false
 	if rooms_manager.has_method("can_unlock_room") and not bool(rooms_manager.can_unlock_room(room_number)):
 		return false
+	var opens_new_floor = rooms_manager.has_method("is_new_floor_unlock_room") and bool(rooms_manager.is_new_floor_unlock_room(room_number))
 	if not pay_investment(get_room_unlock_cost(room_number)):
 		return false
 	if not bool(rooms_manager.unlock_room(room_number, bathroom, double_bed)):
 		return false
+	register_room_energy_expansion(room_number, opens_new_floor)
+	refresh_finances()
 	return true
 
 func pay_investment(price: float) -> bool:

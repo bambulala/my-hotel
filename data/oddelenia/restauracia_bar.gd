@@ -4,12 +4,14 @@ const SECTION_ID = "Reštaurácia a bar"
 const DEFAULT_WAITER_BREAKFAST_MINUTES = 20.0
 const DEFAULT_WAITER_DINNER_MINUTES = 40.0
 const WAITER_WORKLOAD_POSITIONS = ["vrchný čašník", "čašník", "brigádnik čašník"]
+const BAR_UNLOCK_BASE_COST = 5000.0
 
 var oddelenia = null
 var zamestnanci = null
 var reservations = []
 var waiter_breakfast_minutes = DEFAULT_WAITER_BREAKFAST_MINUTES
 var waiter_dinner_minutes = DEFAULT_WAITER_DINNER_MINUTES
+var bar_unlocked = false
 
 
 func setup(owner, employee_manager):
@@ -139,9 +141,56 @@ func get_scheduled_waiter_hours_for_slot(timestamp: int, slot: String) -> float:
 
 
 func get_bar_workload_status(timestamp: int) -> Dictionary:
+	if not bar_unlocked:
+		return {"text": "", "remaining": 0.0, "covered": true, "needed": 0.0, "scheduled": 0.0}
 	if oddelenia != null and oddelenia.has_method("get_bar_workload_status"):
 		return oddelenia.get_bar_workload_status(timestamp)
 	return {"text": "", "remaining": 0.0, "covered": true, "needed": 0.0, "scheduled": 0.0}
+
+
+func get_upgrade_options() -> Array:
+	if bar_unlocked:
+		return []
+	return [{
+		"id": "unlock_bar",
+		"title": "bar",
+		"price": get_bar_unlock_cost(),
+		"type": "department_upgrade",
+		"description": "Odomkne bar a pozíciu barman."
+	}]
+
+
+func buy_upgrade(upgrade_id: String, finance_manager) -> Dictionary:
+	if upgrade_id != "unlock_bar":
+		return {"ok": false, "message": "Vylepšenie reštaurácie sa nenašlo."}
+	if bar_unlocked:
+		return {"ok": false, "message": "Bar je už odomknutý."}
+	if finance_manager == null or not finance_manager.has_method("pay_investment"):
+		return {"ok": false, "message": "Financie nie sú dostupné."}
+	if not bool(finance_manager.pay_investment(get_bar_unlock_cost())):
+		return {"ok": false, "message": "Nedostatok peňazí."}
+	bar_unlocked = true
+	if zamestnanci != null and zamestnanci.has_method("unlock_position"):
+		zamestnanci.unlock_position(SECTION_ID, "barman")
+	return {"ok": true, "message": "Bar odomknutý."}
+
+
+func get_bar_unlock_cost(year: int = -1) -> float:
+	var target_year = year
+	if target_year < 0:
+		target_year = int(Datum.get_date_dict().get("year", 2000))
+	return round_money(BAR_UNLOCK_BASE_COST * get_general_price_multiplier(target_year))
+
+
+func get_general_price_multiplier(year: int = -1) -> float:
+	var economy = get_node_or_null("/root/HotelManagement/Ekonomika")
+	if economy != null and economy.has_method("get_general_price_multiplier"):
+		return float(economy.get_general_price_multiplier(year))
+	return 1.0
+
+
+func round_money(value: float) -> float:
+	return round(value * 100.0) / 100.0
 
 
 func format_hours(hours: float) -> String:

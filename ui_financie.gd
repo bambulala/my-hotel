@@ -12,11 +12,13 @@ const NEUTRAL_COLOR = Color.WHITE
 const HEADER_COLOR = Color(0.92, 0.92, 0.92)
 const PROFIT_COLOR = Color(0.74, 0.94, 0.74)
 const LOSS_COLOR = Color(1.0, 0.70, 0.70)
+const YEAR_SUMMARY_COLOR = Color(0.82, 0.88, 1.0)
 const DEFERRED_EXPENSE_FONT_COLOR = Color(0.75, 0.05, 0.05)
 const FINANCE_PINK = Color(1.0, 0.33, 0.67)
 const FINANCE_PINK_SOFT = Color(1.0, 0.55, 0.78)
 const FINANCE_DARK = Color(0.05, 0.08, 0.10)
 const FINANCE_DARK_PANEL = Color(0.08, 0.11, 0.14)
+const WARNING_RED = Color(0.95, 0.24, 0.24)
 
 var finance
 var room_price_step = 2
@@ -29,7 +31,7 @@ var finance_view: VBoxContainer
 var detail_view: VBoxContainer
 var detail_title: Label
 var detail_content: VBoxContainer
-var confirmation_dialog: ConfirmationDialog
+var confirmation_dialog: PopupPanel
 var balance_label: Label
 var breakfast_price_edit: LineEdit
 var breakfast_recommended_label: Label
@@ -47,6 +49,11 @@ var detail_scroll: ScrollContainer
 var header_grid: GridContainer
 var label_grid: GridContainer
 var values_grid: GridContainer
+var archive_button: MenuButton
+var all_month_data: Array = []
+var available_years: Array = []
+var selected_finance_year = 0
+var latest_finance_year = 0
 
 const CENTER_POPUP_MIN_SIZE = Vector2i(540, 340)
 const CENTER_POPUP_MAX_SIZE = Vector2i(760, 560)
@@ -101,7 +108,6 @@ func build_ui():
 	build_finance_table_shell()
 	build_bottom_controls()
 	build_detail_view()
-	build_confirmation_dialog()
 	build_meal_price_error_dialog()
 
 
@@ -113,7 +119,7 @@ func build_finance_table_shell():
 
 	var header_row = HBoxContainer.new()
 	table_frame.add_child(header_row)
-	add_cell_to_parent(header_row, "", Vector2(LABEL_COL_WIDTH, HEADER_HEIGHT), HEADER_COLOR, HORIZONTAL_ALIGNMENT_LEFT, true, false, true, true)
+	build_archive_button_cell(header_row)
 
 	header_scroll = ScrollContainer.new()
 	header_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -173,6 +179,36 @@ func build_finance_table_shell():
 	for control in [table_frame, body_row, label_grid, values_grid]:
 		if control != null and control is Control and not control.gui_input.is_connected(wheel_callable):
 			control.gui_input.connect(wheel_callable)
+
+
+func build_archive_button_cell(parent: Node):
+	var holder = PanelContainer.new()
+	holder.custom_minimum_size = Vector2(LABEL_COL_WIDTH, HEADER_HEIGHT)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var style = StyleBoxFlat.new()
+	style.bg_color = HEADER_COLOR
+	style.border_color = Color.BLACK
+	style.set_border_width_all(1)
+	style.border_width_right = 3
+	style.border_width_bottom = 3
+	holder.add_theme_stylebox_override("panel", style)
+	parent.add_child(holder)
+
+	archive_button = MenuButton.new()
+	archive_button.text = "archív"
+	archive_button.flat = true
+	archive_button.focus_mode = Control.FOCUS_NONE
+	archive_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	archive_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	archive_button.add_theme_color_override("font_color", Color.BLACK)
+	archive_button.add_theme_color_override("font_hover_color", Color.BLACK)
+	archive_button.add_theme_font_size_override("font_size", 13)
+	holder.add_child(archive_button)
+
+	var popup = archive_button.get_popup()
+	if popup != null and not popup.id_pressed.is_connected(Callable(self, "_on_archive_year_selected")):
+		apply_archive_popup_style(popup)
+		popup.id_pressed.connect(_on_archive_year_selected)
 
 
 func build_bottom_controls():
@@ -441,6 +477,80 @@ func make_finance_center_popup_style() -> StyleBoxFlat:
 	return style
 
 
+func make_warning_dialog_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.025, 0.035, 0.04, 0.97)
+	style.border_color = WARNING_RED
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 14
+	style.content_margin_bottom = 14
+	return style
+
+
+func make_warning_dialog_button_style(bg: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = WARNING_RED
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 18
+	style.content_margin_right = 18
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
+
+func apply_warning_dialog_style(dialog: Window):
+	dialog.add_theme_stylebox_override("panel", make_warning_dialog_style())
+	dialog.add_theme_color_override("font_color", Color.WHITE)
+	dialog.add_theme_color_override("title_color", Color.WHITE)
+	if dialog.has_method("get_ok_button"):
+		var ok_button = dialog.call("get_ok_button")
+		if ok_button is Button:
+			ok_button.add_theme_stylebox_override("normal", make_warning_dialog_button_style(Color(0.09, 0.12, 0.13)))
+			ok_button.add_theme_stylebox_override("hover", make_warning_dialog_button_style(Color(0.14, 0.17, 0.18)))
+			ok_button.add_theme_stylebox_override("pressed", make_warning_dialog_button_style(Color(0.06, 0.08, 0.09)))
+			ok_button.add_theme_stylebox_override("focus", make_warning_dialog_button_style(Color(0.14, 0.17, 0.18)))
+			ok_button.add_theme_color_override("font_color", Color.WHITE)
+			ok_button.add_theme_color_override("font_hover_color", Color.WHITE)
+			ok_button.add_theme_color_override("font_pressed_color", Color.WHITE)
+
+
+func make_archive_popup_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.09, 0.11, 0.98)
+	style.border_color = FINANCE_PINK_SOFT
+	style.set_border_width_all(1)
+	style.border_width_bottom = 3
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 5
+	style.content_margin_right = 5
+	style.content_margin_top = 5
+	style.content_margin_bottom = 5
+	return style
+
+
+func make_archive_popup_hover_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.16, 0.11, 0.15, 1.0)
+	style.border_color = FINANCE_PINK
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	return style
+
+
+func apply_archive_popup_style(popup: PopupMenu):
+	popup.add_theme_stylebox_override("panel", make_archive_popup_style())
+	popup.add_theme_stylebox_override("hover", make_archive_popup_hover_style())
+	popup.add_theme_color_override("font_color", Color.WHITE)
+	popup.add_theme_color_override("font_hover_color", Color.WHITE)
+	popup.add_theme_color_override("font_accelerator_color", Color(0.84, 0.84, 0.84))
+	popup.add_theme_constant_override("v_separation", 3)
+
+
 func get_center_popup_size() -> Vector2i:
 	var viewport_size = get_viewport().get_visible_rect().size
 	var max_width = max(viewport_size.x - 40.0, 320.0)
@@ -567,70 +677,187 @@ func build_detail_view():
 	detail_view.add_child(back_button)
 
 
-func build_confirmation_dialog():
-	confirmation_dialog = ConfirmationDialog.new()
-	confirmation_dialog.ok_button_text = "Áno"
-	confirmation_dialog.cancel_button_text = "Späť"
-	confirmation_dialog.confirmed.connect(_on_confirmation_confirmed)
-	add_child(confirmation_dialog)
-
-
 func build_meal_price_error_dialog():
 	meal_price_error_dialog = AcceptDialog.new()
 	meal_price_error_dialog.ok_button_text = "OK"
 	add_child(meal_price_error_dialog)
+	apply_warning_dialog_style(meal_price_error_dialog)
 
 
 func refresh_finances(month_data: Array, current_balance: float):
+	all_month_data = month_data.duplicate(true)
+	update_selected_finance_year()
+	update_archive_button()
 	clear_container(header_grid)
 	clear_container(label_grid)
 	clear_container(values_grid)
 	if balance_label != null:
 		balance_label.text = "Aktuálny zostatok: " + finance.format_money(current_balance)
 	update_meal_price_controls()
-	populate_finance_table(month_data)
+	populate_finance_table(get_month_data_for_year(selected_finance_year))
 	call_deferred("update_table_scrollbar")
 
 
-func populate_finance_table(month_data: Array):
-	header_grid.columns = max(month_data.size(), 1)
-	values_grid.columns = max(month_data.size(), 1)
-	add_cell_to_parent(label_grid, "Zostatok", Vector2(LABEL_COL_WIDTH, ROW_HEIGHT), NEUTRAL_COLOR, HORIZONTAL_ALIGNMENT_LEFT, true, false, true)
+func update_selected_finance_year():
+	available_years = get_available_finance_years(all_month_data)
+	if available_years.is_empty():
+		selected_finance_year = 0
+		latest_finance_year = 0
+		return
+	var newest_year = int(available_years.back())
+	if selected_finance_year == 0 or not available_years.has(selected_finance_year):
+		selected_finance_year = newest_year
+	elif latest_finance_year != 0 and selected_finance_year == latest_finance_year and newest_year != latest_finance_year:
+		selected_finance_year = newest_year
+	latest_finance_year = newest_year
+
+
+func get_available_finance_years(month_data: Array) -> Array:
+	var years = []
 	for data in month_data:
-		add_cell_to_parent(header_grid, finance.get_month_header(data), Vector2(MONTH_COL_WIDTH, HEADER_HEIGHT), HEADER_COLOR, HORIZONTAL_ALIGNMENT_CENTER, true, false, false, true)
-		add_cell_to_parent(values_grid, finance.format_money(float(data["opening_balance"])), Vector2(MONTH_COL_WIDTH, ROW_HEIGHT), NEUTRAL_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
-	add_money_row("Tržba z ubytovania", "income_accommodation", month_data, INCOME_COLOR)
-	add_money_row("Tržba externí", "income_external", month_data, INCOME_COLOR)
-	add_money_row("Pôžičky a dotácie", "loans_and_grants", month_data, INCOME_COLOR)
-	add_money_row("Výdaje na izbonoc", "room_night_expense", month_data, EXPENSE_COLOR, true)
-	add_money_row("Energie", "energy", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
-	add_money_row("Kuchyňa", "kitchen", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
-	add_money_row("Platy zamestnancov", "salaries", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
-	add_money_row("Odvody", "contributions", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
-	add_money_row("Sezónne", "seasonal", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
-	add_money_row("Náhodné", "random_expense", month_data, EXPENSE_COLOR, true)
-	add_money_row("Dane", "taxes", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
-	add_money_row("Investície", "investments", month_data, EXPENSE_COLOR, true)
-	add_money_row("Reklama", "advertising", month_data, EXPENSE_COLOR, true)
-	add_money_row("Splátky", "repayments", month_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
-	add_money_row("Čistý zisk", "net_profit", month_data, NEUTRAL_COLOR, false, true)
-	add_money_row("Zostatok", "closing_balance", month_data, NEUTRAL_COLOR, false, true)
+		var year = int(data.get("year", 0))
+		if year > 0 and not years.has(year):
+			years.append(year)
+	years.sort()
+	return years
+
+
+func update_archive_button():
+	if archive_button == null:
+		return
+	archive_button.text = "archív"
+	archive_button.tooltip_text = "Zobrazený rok: " + str(selected_finance_year)
+	var popup = archive_button.get_popup()
+	if popup == null:
+		return
+	popup.clear()
+	for year in available_years:
+		var year_label = str(year)
+		if int(year) == selected_finance_year:
+			year_label = "✓ " + year_label
+		popup.add_item(year_label, int(year))
+
+
+func _on_archive_year_selected(year_id: int):
+	selected_finance_year = year_id
+	update_archive_button()
+	clear_container(header_grid)
+	clear_container(label_grid)
+	clear_container(values_grid)
+	populate_finance_table(get_month_data_for_year(selected_finance_year))
+	call_deferred("update_table_scrollbar")
+
+
+func get_month_data_for_year(year: int) -> Array:
+	var result = []
+	for data in all_month_data:
+		if int(data.get("year", 0)) == year:
+			result.append(data.duplicate(true))
+	return result
+
+
+func get_finance_column_header(data: Dictionary) -> String:
+	if bool(data.get("summary", false)):
+		return "sumár"
+	return finance.get_month_header(data)
+
+
+func build_year_summary_data(year_data: Array) -> Dictionary:
+	var summary = {
+		"summary": true,
+		"year": int(year_data[0].get("year", selected_finance_year)),
+		"month": 13,
+		"opening_balance": float(year_data[0].get("opening_balance", 0.0)),
+		"closing_balance": float(year_data[year_data.size() - 1].get("closing_balance", 0.0)),
+	}
+	var sum_keys = [
+		"income_accommodation",
+		"income_external",
+		"loans_and_grants",
+		"room_night_expense",
+		"energy",
+		"kitchen",
+		"salaries",
+		"contributions",
+		"seasonal",
+		"random_expense",
+		"taxes",
+		"investments",
+		"advertising",
+		"repayments",
+		"net_profit",
+	]
+	for key in sum_keys:
+		var total = 0.0
+		for data in year_data:
+			total += float(data.get(key, 0.0))
+		summary[key] = total
+	return summary
+
+
+func populate_finance_table(month_data: Array):
+	var table_data = month_data.duplicate(true)
+	if is_year_closed(table_data):
+		table_data.append(build_year_summary_data(table_data))
+	header_grid.columns = max(table_data.size(), 1)
+	values_grid.columns = max(table_data.size(), 1)
+	add_cell_to_parent(label_grid, "Zostatok", Vector2(LABEL_COL_WIDTH, ROW_HEIGHT), NEUTRAL_COLOR, HORIZONTAL_ALIGNMENT_LEFT, true, false, true, false, Color.BLACK, get_finance_row_tooltip("opening_balance"))
+	for data in table_data:
+		var is_summary = bool(data.get("summary", false))
+		var header_color = YEAR_SUMMARY_COLOR if is_summary else HEADER_COLOR
+		var balance_color = YEAR_SUMMARY_COLOR if is_summary else NEUTRAL_COLOR
+		add_cell_to_parent(header_grid, get_finance_column_header(data), Vector2(MONTH_COL_WIDTH, HEADER_HEIGHT), header_color, HORIZONTAL_ALIGNMENT_CENTER, true, false, false, true)
+		add_cell_to_parent(values_grid, finance.format_money(float(data["opening_balance"])), Vector2(MONTH_COL_WIDTH, ROW_HEIGHT), balance_color, HORIZONTAL_ALIGNMENT_CENTER)
+	add_money_row("Tržba z ubytovania", "income_accommodation", table_data, INCOME_COLOR)
+	add_money_row("Tržba externí", "income_external", table_data, INCOME_COLOR)
+	add_money_row("Pôžičky a dotácie", "loans_and_grants", table_data, INCOME_COLOR)
+	add_money_row("Výdaje na izbonoc", "room_night_expense", table_data, EXPENSE_COLOR, true)
+	add_money_row("Energie", "energy", table_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
+	add_money_row("Kuchyňa", "kitchen", table_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
+	add_money_row("Platy zamestnancov", "salaries", table_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
+	add_money_row("Odvody", "contributions", table_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
+	add_money_row("Sezónne", "seasonal", table_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
+	add_money_row("Náhodné", "random_expense", table_data, EXPENSE_COLOR, true)
+	add_money_row("Dane", "taxes", table_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
+	add_money_row("Investície", "investments", table_data, EXPENSE_COLOR, true)
+	add_money_row("Reklama", "advertising", table_data, EXPENSE_COLOR, true)
+	add_money_row("Splátky", "repayments", table_data, EXPENSE_COLOR, true, false, DEFERRED_EXPENSE_FONT_COLOR)
+	add_money_row("Čistý zisk", "net_profit", table_data, NEUTRAL_COLOR, false, true)
+	add_money_row("Zostatok", "closing_balance", table_data, NEUTRAL_COLOR, false, true)
+
+
+func is_year_closed(year_data: Array) -> bool:
+	for data in year_data:
+		if int(data.get("month", 0)) == 12 and bool(data.get("sealed", false)):
+			return true
+	return false
 
 
 func add_money_row(label: String, key: String, month_data: Array, color: Color, negative = false, strong_top = false, font_color = Color.BLACK):
-	add_cell_to_parent(label_grid, label, Vector2(LABEL_COL_WIDTH, ROW_HEIGHT), color, HORIZONTAL_ALIGNMENT_LEFT, true, strong_top, true)
+	add_cell_to_parent(label_grid, label, Vector2(LABEL_COL_WIDTH, ROW_HEIGHT), color, HORIZONTAL_ALIGNMENT_LEFT, true, strong_top, true, false, Color.BLACK, get_finance_row_tooltip(key))
 	for data in month_data:
 		var value = float(data.get(key, 0.0))
 		var display_value = -abs(value) if negative and value != 0.0 else value
 		var cell_color = color
 		if key == "net_profit":
 			cell_color = PROFIT_COLOR if value >= 0.0 else LOSS_COLOR
+		elif bool(data.get("summary", false)):
+			cell_color = YEAR_SUMMARY_COLOR
 		add_cell_to_parent(values_grid, finance.format_money(display_value), Vector2(MONTH_COL_WIDTH, ROW_HEIGHT), cell_color, HORIZONTAL_ALIGNMENT_CENTER, false, strong_top, false, false, font_color)
 
 
-func add_cell_to_parent(parent: Node, text: String, min_size: Vector2, bg_color: Color, alignment: HorizontalAlignment, header = false, strong_top = false, thick_right = false, thick_bottom = false, font_color = Color.BLACK):
+func get_finance_row_tooltip(key: String) -> String:
+	if finance != null and finance.has_method("get_finance_row_tooltip"):
+		return finance.get_finance_row_tooltip(key)
+	return ""
+
+
+func add_cell_to_parent(parent: Node, text: String, min_size: Vector2, bg_color: Color, alignment: HorizontalAlignment, header = false, strong_top = false, thick_right = false, thick_bottom = false, font_color = Color.BLACK, tooltip = ""):
 	var label = Label.new()
 	label.text = text
+	label.tooltip_text = str(tooltip)
+	if str(tooltip) != "":
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
 	label.custom_minimum_size = min_size
 	label.horizontal_alignment = alignment
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -753,11 +980,18 @@ func populate_empty_detail_view():
 
 
 func populate_prices_view():
-	build_meal_price_controls(detail_content)
-	var spacer = Control.new()
-	spacer.custom_minimum_size = Vector2(0, 12)
-	detail_content.add_child(spacer)
+	if should_show_meal_price_controls():
+		build_meal_price_controls(detail_content)
+		var spacer = Control.new()
+		spacer.custom_minimum_size = Vector2(0, 12)
+		detail_content.add_child(spacer)
 	build_room_price_control(detail_content)
+
+
+func should_show_meal_price_controls() -> bool:
+	if finance != null and finance.has_method("are_meal_departments_unlocked"):
+		return bool(finance.are_meal_departments_unlocked())
+	return false
 
 
 func populate_advertisement_view():
@@ -795,7 +1029,9 @@ func populate_loan_view():
 
 
 func populate_loan_options():
-	for option in finance.get_loan_options():
+	var options = finance.get_available_loan_options() if finance.has_method("get_available_loan_options") else finance.get_loan_options()
+	var new_loan_wait_days = finance.get_new_loan_wait_days() if finance.has_method("get_new_loan_wait_days") else 0
+	for option in options:
 		var button = Button.new()
 		var option_payment = finance.get_loan_effective_payment(option) if finance.has_method("get_loan_effective_payment") else float(option["payment"])
 		button.text = "%s     %s / mesiac     %d mesiacov" % [finance.format_money(float(option["amount"])), finance.format_money(option_payment), int(option["months"])]
@@ -803,9 +1039,21 @@ func populate_loan_options():
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 12)
 		apply_finance_popup_option_style(button)
+		if new_loan_wait_days > 0:
+			button.disabled = true
+			button.tooltip_text = "Novú pôžičku si môžeš zobrať o %d dní." % new_loan_wait_days
 		var loan_data = option.duplicate(true)
 		button.pressed.connect(func(): ask_take_loan(loan_data))
 		detail_content.add_child(button)
+	var remaining_to_unlock = finance.get_next_loan_unlock_remaining() if finance.has_method("get_next_loan_unlock_remaining") else 0.0
+	if remaining_to_unlock > 0.0:
+		var unlock_info = Label.new()
+		unlock_info.text = "Na odomknutie ďalších pôžičiek ešte ostáva splatiť: " + finance.format_money(remaining_to_unlock)
+		unlock_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		unlock_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		unlock_info.add_theme_color_override("font_color", Color.WHITE)
+		unlock_info.add_theme_font_size_override("font_size", 13)
+		detail_content.add_child(unlock_info)
 
 
 func populate_active_loan(loan: Dictionary):
@@ -826,7 +1074,12 @@ func populate_active_loan(loan: Dictionary):
 	detail_content.add_child(details)
 	var pay_button = Button.new()
 	pay_button.text = "Splatiť"
-	pay_button.disabled = finance.current_balance < remaining
+	var prepay_wait_days = finance.get_loan_prepay_wait_days(loan) if finance.has_method("get_loan_prepay_wait_days") else 0
+	pay_button.disabled = finance.current_balance < remaining or prepay_wait_days > 0
+	if prepay_wait_days > 0:
+		pay_button.tooltip_text = "Pôžičku môžeš predčasne splatiť o %d dní." % prepay_wait_days
+	elif finance.current_balance < remaining:
+		pay_button.tooltip_text = "Nemáš dosť peňazí na predčasné splatenie."
 	pay_button.pressed.connect(func(): ask_prepay_loan(loan))
 	detail_content.add_child(pay_button)
 
@@ -834,18 +1087,88 @@ func populate_active_loan(loan: Dictionary):
 func ask_take_loan(loan: Dictionary):
 	pending_action = "take_loan"
 	pending_loan = loan
-	confirmation_dialog.dialog_text = "Naozaj si chceš zobrať pôžičku vo výške " + finance.format_money(float(loan["amount"])) + "?"
-	confirmation_dialog.popup_centered()
+	show_finance_confirmation("Pôžička", "Naozaj si chceš zobrať pôžičku vo výške " + finance.format_money(float(loan["amount"])) + "?")
 
 
 func ask_prepay_loan(loan: Dictionary):
 	pending_action = "prepay_loan"
 	pending_loan = loan
-	confirmation_dialog.dialog_text = "Chceš splatiť pôžičku hneď?"
-	confirmation_dialog.popup_centered()
+	show_finance_confirmation("Pôžička", "Chceš splatiť pôžičku hneď?")
+
+
+func show_finance_confirmation(title_text: String, message: String):
+	hide_finance_confirmation()
+	confirmation_dialog = PopupPanel.new()
+	confirmation_dialog.name = "FinanceConfirmationPopup"
+	confirmation_dialog.unresizable = true
+	confirmation_dialog.add_theme_stylebox_override("panel", make_finance_center_popup_style())
+	add_child(confirmation_dialog)
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(420, 0)
+	content.add_theme_constant_override("separation", 12)
+	confirmation_dialog.add_child(content)
+
+	var title = Label.new()
+	title.text = title_text
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var label = Label.new()
+	label.text = message
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(label)
+
+	var buttons = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	content.add_child(buttons)
+
+	var yes_button = Button.new()
+	yes_button.text = "ÁNO"
+	yes_button.custom_minimum_size = Vector2(120, 32)
+	apply_finance_confirmation_button_style(yes_button, true)
+	yes_button.pressed.connect(_on_confirmation_confirmed)
+	buttons.add_child(yes_button)
+
+	var no_button = Button.new()
+	no_button.text = "NIE"
+	no_button.custom_minimum_size = Vector2(120, 32)
+	apply_finance_confirmation_button_style(no_button, false)
+	no_button.pressed.connect(_on_confirmation_canceled)
+	buttons.add_child(no_button)
+
+	var popup_size = Vector2i(480, 190)
+	confirmation_dialog.popup_centered(popup_size)
+	confirmation_dialog.size = popup_size
+	confirmation_dialog.call_deferred("set_size", popup_size)
+
+
+func apply_finance_confirmation_button_style(button: Button, primary: bool):
+	var base = FINANCE_PINK if primary else FINANCE_DARK_PANEL
+	var border = FINANCE_PINK_SOFT if primary else FINANCE_PINK
+	button.add_theme_stylebox_override("normal", make_finance_action_style(base, border, 1))
+	button.add_theme_stylebox_override("hover", make_finance_action_style(base.lightened(0.08), FINANCE_PINK_SOFT, 2))
+	button.add_theme_stylebox_override("pressed", make_finance_action_style(base.darkened(0.08), FINANCE_PINK, 2))
+	button.add_theme_stylebox_override("focus", make_finance_action_style(base, FINANCE_PINK_SOFT, 2))
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+
+
+func hide_finance_confirmation():
+	if confirmation_dialog != null:
+		confirmation_dialog.queue_free()
+		confirmation_dialog = null
 
 
 func _on_confirmation_confirmed():
+	hide_finance_confirmation()
 	var ok = false
 	if pending_action == "take_loan":
 		ok = finance.take_loan(pending_loan)
@@ -855,6 +1178,12 @@ func _on_confirmation_confirmed():
 	pending_loan = {}
 	if ok:
 		show_detail_view("Pôžička")
+
+
+func _on_confirmation_canceled():
+	hide_finance_confirmation()
+	pending_action = ""
+	pending_loan = {}
 
 
 func create_detail_label(text: String, min_size: Vector2, bg_color: Color, alignment: HorizontalAlignment) -> Label:

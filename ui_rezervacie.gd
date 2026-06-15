@@ -1,11 +1,17 @@
 extends Node
 
 var ui
+var confirmed_rejection_popup: PopupPanel
+var pending_confirmed_rejection_id = -1
 
 const RESERVATION_ROW_HEIGHT = 30
 const RESERVATION_HEADER_HEIGHT = 30
 const RESERVATION_ROW_BORDER = Color(0.50, 0.72, 0.94)
 const RESERVATION_NEW_BORDER = Color(0.45, 0.72, 1.0)
+const ROOM_SELECTOR_BORDER = Color(0.45, 0.72, 1.0)
+const ROOM_SELECTOR_BG = Color(0.06, 0.08, 0.10, 0.98)
+const CONFIRMED_REJECTION_RED = Color(0.92, 0.22, 0.22)
+const CONFIRMED_REJECTION_POPUP_SIZE = Vector2i(470, 178)
 
 
 func setup(owner):
@@ -141,6 +147,7 @@ func add_room_selector(reservation: Dictionary):
 
 	var popup = PopupPanel.new()
 	popup.name = "RoomSelectorPopup"
+	popup.add_theme_stylebox_override("panel", make_room_selector_popup_style())
 	selector.add_child(popup)
 	var popup_scroll = ScrollContainer.new()
 	popup_scroll.name = "RoomSelectorPopupScroll"
@@ -177,6 +184,20 @@ func open_room_selector_popup(reservation_id: int, selector: Button, popup: Popu
 	var popup_height = clamp(options.size() * 30, 32, 360)
 	popup_scroll.custom_minimum_size = Vector2(170, popup_height)
 	popup.popup(Rect2i(Vector2i(selector.global_position + Vector2(0, selector.size.y)), Vector2i(190, popup_height)))
+
+
+func make_room_selector_popup_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = ROOM_SELECTOR_BG
+	style.border_color = ROOM_SELECTOR_BORDER
+	style.set_border_width_all(1)
+	style.border_width_bottom = 3
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 4
+	style.content_margin_right = 4
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	return style
 
 
 func get_room_option_color(state: String) -> Color:
@@ -233,6 +254,11 @@ func find_reservation_by_id(reservation_id: int) -> Dictionary:
 
 
 func on_room_choice_selected(reservation_id: int, action: String, room_number: int, popup: PopupPanel):
+	if action == "reject" and ui.assignment_manager != null and ui.assignment_manager.has_method("requires_confirmed_rejection_warning") and bool(ui.assignment_manager.requires_confirmed_rejection_warning(reservation_id)):
+		if popup != null:
+			popup.hide()
+		show_confirmed_rejection_confirmation(reservation_id)
+		return
 	if popup != null:
 		popup.hide()
 	if ui.assignment_manager == null or not ui.assignment_manager.has_method("apply_room_choice"):
@@ -243,10 +269,131 @@ func on_room_choice_selected(reservation_id: int, action: String, room_number: i
 	ui.request_refresh_all_views()
 
 
+func show_confirmed_rejection_confirmation(reservation_id: int):
+	hide_confirmed_rejection_confirmation()
+	pending_confirmed_rejection_id = reservation_id
+	var warning_text = "Naozaj chceš odmietnuť túto potvrdenú rezerváciu?\nHostia môžu zanechať negatívne hodnotenie."
+	if ui.assignment_manager != null and ui.assignment_manager.has_method("get_confirmed_rejection_warning_text"):
+		warning_text = str(ui.assignment_manager.get_confirmed_rejection_warning_text(reservation_id))
+
+	confirmed_rejection_popup = PopupPanel.new()
+	confirmed_rejection_popup.name = "ConfirmedRejectionPopup"
+	confirmed_rejection_popup.unresizable = true
+	confirmed_rejection_popup.min_size = CONFIRMED_REJECTION_POPUP_SIZE
+	confirmed_rejection_popup.add_theme_stylebox_override("panel", make_confirmed_rejection_popup_style())
+	add_child(confirmed_rejection_popup)
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(420, 128)
+	content.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	content.add_theme_constant_override("separation", 12)
+	confirmed_rejection_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Odmietnuť potvrdenú rezerváciu"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 17)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var text = Label.new()
+	text.text = warning_text
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.add_theme_font_size_override("font_size", 13)
+	text.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(text)
+
+	var buttons = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	content.add_child(buttons)
+
+	var yes_button = Button.new()
+	yes_button.text = "ÁNO"
+	yes_button.custom_minimum_size = Vector2(110, 30)
+	apply_confirmed_rejection_button_style(yes_button, true)
+	yes_button.pressed.connect(_on_confirmed_rejection_confirmed)
+	buttons.add_child(yes_button)
+
+	var no_button = Button.new()
+	no_button.text = "NIE"
+	no_button.custom_minimum_size = Vector2(110, 30)
+	apply_confirmed_rejection_button_style(no_button, false)
+	no_button.pressed.connect(_on_confirmed_rejection_canceled)
+	buttons.add_child(no_button)
+
+	confirmed_rejection_popup.popup_centered(CONFIRMED_REJECTION_POPUP_SIZE)
+	lock_confirmed_rejection_popup_size()
+
+
+func lock_confirmed_rejection_popup_size():
+	if confirmed_rejection_popup == null:
+		return
+	confirmed_rejection_popup.size = CONFIRMED_REJECTION_POPUP_SIZE
+	confirmed_rejection_popup.call_deferred("set_size", CONFIRMED_REJECTION_POPUP_SIZE)
+
+
+func make_confirmed_rejection_popup_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.025, 0.025, 0.98)
+	style.border_color = CONFIRMED_REJECTION_RED
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(7)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 14
+	style.content_margin_bottom = 12
+	return style
+
+
+func apply_confirmed_rejection_button_style(button: Button, primary: bool):
+	var normal = StyleBoxFlat.new()
+	normal.bg_color = CONFIRMED_REJECTION_RED if primary else Color(0.13, 0.06, 0.06)
+	normal.border_color = CONFIRMED_REJECTION_RED.lightened(0.20)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(6)
+	var hover = normal.duplicate()
+	hover.bg_color = normal.bg_color.lightened(0.12)
+	var pressed = normal.duplicate()
+	pressed.bg_color = normal.bg_color.darkened(0.10)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", hover)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+
+
+func _on_confirmed_rejection_confirmed():
+	if pending_confirmed_rejection_id <= 0:
+		hide_confirmed_rejection_confirmation()
+		return
+	var result = ui.assignment_manager.apply_room_choice(pending_confirmed_rejection_id, "reject", 0)
+	print("ui rezervácie: ", str(result.get("message", "rezervácia odmietnutá")))
+	pending_confirmed_rejection_id = -1
+	hide_confirmed_rejection_confirmation()
+	ui.request_refresh_all_views()
+
+
+func _on_confirmed_rejection_canceled():
+	pending_confirmed_rejection_id = -1
+	hide_confirmed_rejection_confirmation()
+
+
+func hide_confirmed_rejection_confirmation():
+	if confirmed_rejection_popup != null:
+		confirmed_rejection_popup.queue_free()
+		confirmed_rejection_popup = null
+
+
 func get_reservation_row_color(reservation: Dictionary) -> Color:
 	var today = Datum.get_timestamp()
 	var arrival = int(reservation.get("stay", {}).get("arrival", 0))
 	var departure = int(reservation.get("stay", {}).get("departure", 0))
+	if is_permanently_rejected_reservation(reservation):
+		return Color(0.78, 0.80, 0.82)
 	if is_rejected_reservation(reservation):
 		return Color(0.48, 0.16, 0.16)
 	if departure <= today:
@@ -269,6 +416,12 @@ func is_rejected_reservation(reservation: Dictionary) -> bool:
 	if ui.reservation_source != null and ui.reservation_source.has_method("is_rejected_reservation"):
 		return bool(ui.reservation_source.is_rejected_reservation(reservation))
 	return str(reservation.get("status", "")) == "rejected_today"
+
+
+func is_permanently_rejected_reservation(reservation: Dictionary) -> bool:
+	if ui.reservation_source != null and ui.reservation_source.has_method("is_permanently_rejected_reservation"):
+		return bool(ui.reservation_source.is_permanently_rejected_reservation(reservation))
+	return str(reservation.get("status", "")) == "confirmed_rejected"
 
 
 func is_assignment_complete(reservation: Dictionary) -> bool:

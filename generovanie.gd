@@ -1,6 +1,9 @@
 extends Node
 
 const SECONDS_PER_DAY = 86400
+const WEEKDAY_SUNDAY = 0
+const WEEKDAY_FRIDAY = 5
+const WEEKDAY_SATURDAY = 6
 
 var zoznam_mien = []
 var zoznam_priezvisk = []
@@ -16,8 +19,10 @@ var generation_settings = {}
 var generated_reservations = []
 var next_reservation_id = 1
 var last_reservation = {}
-var daily_reservation_range_multiplier = 1.0
-var daily_reservation_final_percent = 1.0
+var daily_reservation_advertisement_multiplier = 1.0
+var daily_reservation_upgrade_bonus_percent = 0.0
+var daily_reservation_season_bonus_percent = 0.0
+var daily_reservation_demand_percent = 1.0
 
 var meno
 var priezvisko
@@ -38,6 +43,16 @@ var services = {}
 
 var weekend_bonus = 0.5
 var holiday_bonus = 0.7
+var weekend_stay_chance = 0.70
+var holiday_stay_chance = 0.20
+var holiday_base_weight = 8.0
+var holiday_weekend_link_weight = 4.0
+var holiday_chain_weight = 3.0
+var weekend_stay_distribution = [
+	{"arrival_weekday": WEEKDAY_FRIDAY, "nights": 2, "chance": 0.60},
+	{"arrival_weekday": WEEKDAY_FRIDAY, "nights": 1, "chance": 0.20},
+	{"arrival_weekday": WEEKDAY_SATURDAY, "nights": 1, "chance": 0.20}
+]
 var easter_days_by_year = {}
 var unlocked_floor_count = 1
 
@@ -63,8 +78,10 @@ func load_generation_data():
 
 	weekend_bonus = float(generation_settings.get("weekend_bonus", weekend_bonus))
 	holiday_bonus = float(generation_settings.get("holiday_bonus", holiday_bonus))
+	load_stay_profile_settings(generation_settings.get("stay_profiles", {}))
 	var daily_settings = generation_settings.get("daily_reservations", {})
-	daily_reservation_final_percent = float(daily_settings.get("final_percent", daily_reservation_final_percent))
+	daily_reservation_demand_percent = float(daily_settings.get("final_percent", daily_reservation_demand_percent))
+	daily_reservation_season_bonus_percent = get_seasonal_daily_reservation_bonus_percent()
 
 	validate_distribution(pocet_osob_distribution, "pocet_osob")
 	validate_distribution(nights_distribution, "pocet_noci")
@@ -88,15 +105,36 @@ func load_json(path):
 	return parsed
 
 
+func load_stay_profile_settings(settings) -> void:
+	if not (settings is Dictionary):
+		return
+	weekend_stay_chance = clamp(float(settings.get("weekend_chance", weekend_stay_chance)), 0.0, 1.0)
+	holiday_stay_chance = clamp(float(settings.get("holiday_chance", holiday_stay_chance)), 0.0, 1.0)
+	holiday_base_weight = max(float(settings.get("holiday_base_weight", holiday_base_weight)), 0.0)
+	holiday_weekend_link_weight = max(float(settings.get("holiday_weekend_link_weight", holiday_weekend_link_weight)), 0.0)
+	holiday_chain_weight = max(float(settings.get("holiday_chain_weight", holiday_chain_weight)), 0.0)
+	var configured_weekends = settings.get("weekend_stays", [])
+	if configured_weekends is Array and not configured_weekends.is_empty():
+		weekend_stay_distribution = configured_weekends.duplicate(true)
+		validate_distribution(weekend_stay_distribution, "víkendové pobyty")
+
+
 func gen_res(store = true, debug_output = true) -> Dictionary:
 	meno = gen_meno()
 	priezvisko = gen_priezvisko()
 	pocet_osob = gen_pocet_osob()
-	pocet_noci = gen_pocet_noci()
-	datum_prichodu = gen_datum_prichodu()
+	var stay_plan = gen_stay_plan()
+	pocet_noci = int(stay_plan.get("nights", 1))
+	arrival_offset = int(stay_plan.get("arrival_offset", 1))
+	datum_prichodu = int(stay_plan.get("arrival", Datum.get_timestamp() + arrival_offset * SECONDS_PER_DAY))
+	arrival_date = datum_prichodu
 	datum_odchodu = gen_datum_odchodu(datum_prichodu, pocet_noci)
-	special_requirements = gen_special_requirements()
 	room_request = gen_room_request(pocet_osob, pocet_noci)
+	if is_specific_room_number_request(room_request):
+		special_requirements = [build_specific_room_requirement(room_request)]
+		room_request = build_no_room_type_request(room_request)
+	else:
+		special_requirements = gen_special_requirements()
 	cena_ubytovania = 0.0
 	services = gen_services(pocet_osob, pocet_noci)
 	suma_ranajok = round_money(float(services["breakfast"]["total_price"]))
@@ -150,22 +188,42 @@ func gen_reservations(amount: int, store = true, debug_output = true) -> Array:
 
 
 func gen_daily_reservation_count() -> int:
-	var daily_settings = generation_settings.get("daily_reservations", {})
-	var min_amount = int(round(float(daily_settings.get("min", 8)) * daily_reservation_range_multiplier))
-	var max_amount = int(round(float(daily_settings.get("max", min_amount)) * daily_reservation_range_multiplier))
-	if max_amount < min_amount:
-		max_amount = min_amount
+	var daily_range = get_effective_daily_reservation_range()
+	var min_amount = int(daily_range.get("min", 0))
+	var max_amount = int(daily_range.get("max", min_amount))
 	var picked_amount = randi_range(min_amount, max_amount)
-	var final_amount = int(round(float(picked_amount) * clamp(daily_reservation_final_percent, 0.0, 1.0)))
-	print("generovanie debug: denný rozsah rezervácií ", min_amount, "-", max_amount, ", vybrané: ", picked_amount, ", percento: ", daily_reservation_final_percent, ", výsledok: ", final_amount)
-	return max(final_amount, 0)
+	print("generovanie debug: denný rozsah rezervácií ", min_amount, "-", max_amount, ", vybrané: ", picked_amount, ", bonus: ", get_total_daily_reservation_bonus_percent(), ", dopyt: ", daily_reservation_demand_percent, ", reklama x", daily_reservation_advertisement_multiplier)
+	return max(picked_amount, 0)
 
 
 func get_daily_reservation_max_count() -> int:
+	return int(get_effective_daily_reservation_range().get("max", 0))
+
+
+func get_effective_daily_reservation_range() -> Dictionary:
 	var daily_settings = generation_settings.get("daily_reservations", {})
-	var max_amount = int(round(float(daily_settings.get("max", 15)) * daily_reservation_range_multiplier))
-	var final_amount = int(round(float(max_amount) * clamp(daily_reservation_final_percent, 0.0, 1.0)))
-	return max(final_amount, 0)
+	var base_min = float(daily_settings.get("min", 5))
+	var base_max = float(daily_settings.get("max", base_min))
+	var bonus_multiplier = 1.0 + get_total_daily_reservation_bonus_percent()
+	var demand_multiplier = clamp(daily_reservation_demand_percent, 0.0, 1.0)
+	var advertisement_multiplier = max(daily_reservation_advertisement_multiplier, 0.0)
+	var min_amount = int(round(base_min * bonus_multiplier * demand_multiplier * advertisement_multiplier))
+	var max_amount = int(round(base_max * bonus_multiplier * demand_multiplier * advertisement_multiplier))
+	min_amount = max(min_amount, 0)
+	max_amount = max(max_amount, min_amount)
+	return {"min": min_amount, "max": max_amount}
+
+
+func get_total_daily_reservation_bonus_percent() -> float:
+	return max(0.0, daily_reservation_upgrade_bonus_percent + daily_reservation_season_bonus_percent)
+
+
+func get_seasonal_daily_reservation_bonus_percent() -> float:
+	var date = Datum.get_date_dict()
+	var month = int(date.get("month", 1))
+	if [1, 7, 8, 12].has(month):
+		return 0.30
+	return 0.0
 
 
 func gen_daily_reservations(store = true, debug_output = true) -> Array:
@@ -197,13 +255,19 @@ func set_daily_reservation_range(min_amount: int, max_amount: int):
 	generation_settings["daily_reservations"] = {
 		"min": max(min_amount, 0),
 		"max": max(max_amount, 0),
-		"final_percent": daily_reservation_final_percent
+		"final_percent": daily_reservation_demand_percent
 	}
 
 
-func set_daily_reservation_modifiers(range_multiplier: float, final_percent: float):
-	daily_reservation_range_multiplier = max(range_multiplier, 0.0)
-	daily_reservation_final_percent = clamp(final_percent, 0.0, 1.0)
+func set_daily_reservation_modifiers(advertisement_multiplier: float, demand_percent: float, upgrade_bonus_percent = 0.0, season_bonus_percent = 0.0):
+	daily_reservation_advertisement_multiplier = max(advertisement_multiplier, 0.0)
+	daily_reservation_demand_percent = clamp(demand_percent, 0.0, 1.0)
+	daily_reservation_upgrade_bonus_percent = max(float(upgrade_bonus_percent), 0.0)
+	daily_reservation_season_bonus_percent = max(float(season_bonus_percent), 0.0)
+
+
+func add_daily_reservation_upgrade_bonus_percent(value: float):
+	daily_reservation_upgrade_bonus_percent = max(daily_reservation_upgrade_bonus_percent + float(value), 0.0)
 
 
 func set_special_requirements_distribution(distribution: Array):
@@ -240,13 +304,17 @@ func apply_generation_upgrade(upgrade: Dictionary):
 		set_meal_settings(upgrade["meal_settings"])
 	if upgrade.has("daily_reservations"):
 		var daily = upgrade["daily_reservations"]
-		set_daily_reservation_range(int(daily.get("min", 8)), int(daily.get("max", 15)))
+		set_daily_reservation_range(int(daily.get("min", 5)), int(daily.get("max", 10)))
 		if daily.has("final_percent"):
-			daily_reservation_final_percent = clamp(float(daily["final_percent"]), 0.0, 1.0)
+			daily_reservation_demand_percent = clamp(float(daily["final_percent"]), 0.0, 1.0)
+		if daily.has("bonus_percent"):
+			add_daily_reservation_upgrade_bonus_percent(float(daily["bonus_percent"]))
 	if upgrade.has("weekend_bonus"):
 		weekend_bonus = clamp(float(upgrade["weekend_bonus"]), 0.0, 1.0)
 	if upgrade.has("holiday_bonus"):
 		holiday_bonus = clamp(float(upgrade["holiday_bonus"]), 0.0, 1.0)
+	if upgrade.has("stay_profiles"):
+		load_stay_profile_settings(upgrade["stay_profiles"])
 
 
 func validate_distribution(distribution, distribution_name = "distribution") -> bool:
@@ -357,6 +425,211 @@ func gen_pocet_noci():
 	return random_int_from_entry(entry, "nights", "min", "max", 1)
 
 
+func gen_stay_plan() -> Dictionary:
+	var holiday_plan = {}
+	if randf() < holiday_stay_chance:
+		holiday_plan = gen_holiday_stay_plan()
+		if not holiday_plan.is_empty():
+			return holiday_plan
+	if randf() < weekend_stay_chance:
+		var weekend_plan = gen_weekend_stay_plan()
+		if not weekend_plan.is_empty():
+			return weekend_plan
+	var nights = gen_pocet_noci()
+	var arrival = gen_datum_prichodu()
+	return {
+		"arrival": arrival,
+		"arrival_offset": arrival_offset,
+		"nights": nights,
+		"profile": "default"
+	}
+
+
+func gen_weekend_stay_plan() -> Dictionary:
+	var stay_option = weighted_random_entry(weekend_stay_distribution)
+	if stay_option == null:
+		return {}
+	var target_weekday = int(stay_option.get("arrival_weekday", WEEKDAY_FRIDAY))
+	var offset = pick_arrival_offset_for_weekday(target_weekday)
+	if offset <= 0:
+		return {}
+	return {
+		"arrival": Datum.get_timestamp() + offset * SECONDS_PER_DAY,
+		"arrival_offset": offset,
+		"nights": max(int(stay_option.get("nights", 1)), 1),
+		"profile": "weekend"
+	}
+
+
+func gen_holiday_stay_plan() -> Dictionary:
+	var offset = pick_holiday_arrival_offset()
+	if offset <= 0:
+		return {}
+	var plan = build_holiday_stay_plan(offset)
+	plan["profile"] = "holiday"
+	return plan
+
+
+func pick_arrival_offset_for_weekday(target_weekday: int) -> int:
+	var entry = weighted_random_entry(prichody_distribution)
+	if entry == null:
+		return find_first_offset_for_weekday(target_weekday, 1, get_max_arrival_range_days())
+	var min_days = int(entry.get("range_min", 1))
+	var max_days = int(entry.get("range_max", min_days))
+	if max_days < min_days:
+		max_days = min_days
+	var offset = pick_weighted_weekday_offset(target_weekday, min_days, max_days)
+	if offset > 0:
+		return offset
+	return pick_weighted_weekday_offset(target_weekday, 1, get_max_arrival_range_days())
+
+
+func pick_weighted_weekday_offset(target_weekday: int, min_days: int, max_days: int) -> int:
+	var today_timestamp = Datum.get_timestamp()
+	var options = []
+	for offset in range(min_days, max_days + 1):
+		var date = today_timestamp + offset * SECONDS_PER_DAY
+		if get_weekday(date) != target_weekday:
+			continue
+		var weight = 1.0
+		if is_holiday(date):
+			weight += holiday_bonus + holiday_base_weight
+		options.append({"offset": offset, "chance": weight})
+	if options.is_empty():
+		return 0
+	var selected = weighted_random_entry(options)
+	if selected == null:
+		return 0
+	return int(selected["offset"])
+
+
+func find_first_offset_for_weekday(target_weekday: int, min_days: int, max_days: int) -> int:
+	var today_timestamp = Datum.get_timestamp()
+	for offset in range(min_days, max_days + 1):
+		if get_weekday(today_timestamp + offset * SECONDS_PER_DAY) == target_weekday:
+			return offset
+	return 0
+
+
+func pick_holiday_arrival_offset() -> int:
+	var entry = weighted_random_entry(prichody_distribution)
+	if entry == null:
+		return pick_weighted_holiday_offset(1, get_max_arrival_range_days())
+	var min_days = int(entry.get("range_min", 1))
+	var max_days = int(entry.get("range_max", min_days))
+	if max_days < min_days:
+		max_days = min_days
+	var offset = pick_weighted_holiday_offset(min_days, max_days)
+	if offset > 0:
+		return offset
+	return pick_weighted_holiday_offset(1, get_max_arrival_range_days())
+
+
+func pick_weighted_holiday_offset(min_days: int, max_days: int) -> int:
+	var today_timestamp = Datum.get_timestamp()
+	var options = []
+	for offset in range(min_days, max_days + 1):
+		var date = today_timestamp + offset * SECONDS_PER_DAY
+		if not is_holiday(date):
+			continue
+		options.append({
+			"offset": offset,
+			"chance": get_holiday_arrival_weight(date)
+		})
+	if options.is_empty():
+		return 0
+	var selected = weighted_random_entry(options)
+	if selected == null:
+		return 0
+	return int(selected["offset"])
+
+
+func build_holiday_stay_plan(holiday_offset: int) -> Dictionary:
+	var today_timestamp = Datum.get_timestamp()
+	var holiday_date = today_timestamp + holiday_offset * SECONDS_PER_DAY
+	var weekday = get_weekday(holiday_date)
+	var arrival_day_offset = holiday_offset
+	var nights = 1
+	if weekday == WEEKDAY_FRIDAY:
+		nights = 2
+	elif weekday == WEEKDAY_SATURDAY:
+		arrival_day_offset = max(holiday_offset - 1, 1)
+		nights = 2
+	elif weekday == WEEKDAY_SUNDAY:
+		arrival_day_offset = max(holiday_offset - 2, 1)
+		nights = 2
+	else:
+		var chain = get_holiday_chain_offsets(holiday_offset)
+		arrival_day_offset = int(chain.get("start", holiday_offset))
+		nights = max(int(chain.get("end", holiday_offset)) - arrival_day_offset + 1, 1)
+		if has_weekend_near_holiday_chain(chain):
+			arrival_day_offset = max(arrival_day_offset - 1, 1) if get_weekday(today_timestamp + (arrival_day_offset - 1) * SECONDS_PER_DAY) == WEEKDAY_FRIDAY else arrival_day_offset
+			var departure_weekday = get_weekday(today_timestamp + (arrival_day_offset + nights) * SECONDS_PER_DAY)
+			if departure_weekday == WEEKDAY_SATURDAY:
+				nights += 1
+	return {
+		"arrival": today_timestamp + arrival_day_offset * SECONDS_PER_DAY,
+		"arrival_offset": arrival_day_offset,
+		"nights": nights
+	}
+
+
+func get_holiday_arrival_weight(date: int) -> float:
+	var weight = 1.0 + holiday_base_weight
+	if is_weekend_linked_holiday(date):
+		weight += holiday_weekend_link_weight
+	weight += float(max(get_holiday_chain_length(date) - 1, 0)) * holiday_chain_weight
+	return weight
+
+
+func is_weekend_linked_holiday(date: int) -> bool:
+	for offset in range(-1, 2):
+		var weekday = get_weekday(date + offset * SECONDS_PER_DAY)
+		if weekday == WEEKDAY_FRIDAY or weekday == WEEKDAY_SATURDAY or weekday == WEEKDAY_SUNDAY:
+			return true
+	return false
+
+
+func get_holiday_chain_offsets(holiday_offset: int) -> Dictionary:
+	var today_timestamp = Datum.get_timestamp()
+	var start_offset = holiday_offset
+	var end_offset = holiday_offset
+	while start_offset > 1 and is_holiday(today_timestamp + (start_offset - 1) * SECONDS_PER_DAY):
+		start_offset -= 1
+	while is_holiday(today_timestamp + (end_offset + 1) * SECONDS_PER_DAY):
+		end_offset += 1
+	return {"start": start_offset, "end": end_offset}
+
+
+func get_holiday_chain_length(date: int) -> int:
+	var length = 1
+	var previous_date = date - SECONDS_PER_DAY
+	while is_holiday(previous_date):
+		length += 1
+		previous_date -= SECONDS_PER_DAY
+	var next_date = date + SECONDS_PER_DAY
+	while is_holiday(next_date):
+		length += 1
+		next_date += SECONDS_PER_DAY
+	return length
+
+
+func has_weekend_near_holiday_chain(chain: Dictionary) -> bool:
+	var today_timestamp = Datum.get_timestamp()
+	for offset in range(int(chain.get("start", 1)) - 1, int(chain.get("end", 1)) + 2):
+		var weekday = get_weekday(today_timestamp + offset * SECONDS_PER_DAY)
+		if weekday == WEEKDAY_FRIDAY or weekday == WEEKDAY_SATURDAY or weekday == WEEKDAY_SUNDAY:
+			return true
+	return false
+
+
+func get_max_arrival_range_days() -> int:
+	var max_days = 1
+	for entry in prichody_distribution:
+		max_days = max(max_days, int(entry.get("range_max", max_days)))
+	return max_days
+
+
 func gen_special_requirements() -> Array:
 	var requirements = []
 	for rule in special_requirements_distribution:
@@ -374,7 +647,26 @@ func should_add_requirement(rule: Dictionary) -> bool:
 		return false
 	if rule.has("min_unlocked_floors") and unlocked_floor_count < int(rule["min_unlocked_floors"]):
 		return false
+	if not is_requirement_compatible_with_room_request(rule):
+		return false
 	return randf() < float(rule.get("chance", 0.0))
+
+
+func is_requirement_compatible_with_room_request(rule: Dictionary) -> bool:
+	match str(rule.get("id", "")):
+		"double_bed":
+			return room_request_allows_double_bed_requirement()
+		_:
+			return true
+
+
+func room_request_allows_double_bed_requirement() -> bool:
+	if not bool(room_request.get("specific_request", false)):
+		return true
+	for requested_room in room_request.get("rooms", []):
+		if str(requested_room.get("type", "")) == "double":
+			return true
+	return false
 
 
 func build_requirement(rule: Dictionary) -> Dictionary:
@@ -399,6 +691,43 @@ func build_requirement(rule: Dictionary) -> Dictionary:
 		"label": label,
 		"value": true,
 		"text": label
+	}
+
+
+func is_specific_room_number_request(request: Dictionary) -> bool:
+	if str(request.get("request_kind", "")) != "room":
+		return false
+	if not bool(request.get("specific_request", false)):
+		return false
+	for requested_room in request.get("rooms", []):
+		if int(requested_room.get("number", 0)) > 0:
+			return true
+	return false
+
+
+func build_specific_room_requirement(request: Dictionary) -> Dictionary:
+	for requested_room in request.get("rooms", []):
+		var room_number = int(requested_room.get("number", 0))
+		if room_number > 0:
+			return {
+				"id": "specific_room",
+				"label": "konkrétna izba",
+				"value": room_number,
+				"text": "izba " + str(room_number)
+			}
+	return {}
+
+
+func build_no_room_type_request(previous_request: Dictionary = {}) -> Dictionary:
+	return {
+		"rooms": [],
+		"nightly_price": float(previous_request.get("nightly_price", 0.0)),
+		"total_price": float(previous_request.get("total_price", 0.0)),
+		"currency": str(previous_request.get("currency", "EUR")),
+		"specific_request": false,
+		"request_kind": "none",
+		"partial_match": false,
+		"text": "nezáleží"
 	}
 
 
@@ -504,16 +833,12 @@ func build_room_request_by_kind(request_kind: String, rooms: Array, guest_count:
 
 func select_specific_room_offer_for_guest_count(guest_count: int) -> Dictionary:
 	var options = []
-	var large_group = is_large_group_guest_count(guest_count)
 	for offer in room_type_distribution.get("available_room_offers", []):
 		if not bool(offer.get("unlocked", true)):
 			continue
 		var room_type = str(offer.get("type", "double"))
 		var capacity = int(offer.get("capacity", get_room_type_capacity(room_type)))
-		if large_group:
-			if room_type != "single":
-				options.append({"offer": offer, "chance": 1.0})
-		elif capacity >= guest_count:
+		if capacity >= guest_count:
 			options.append({"offer": offer, "chance": 1.0})
 	if options.is_empty():
 		return {}
@@ -725,8 +1050,12 @@ func gen_arrival_offset():
 
 
 func is_weekend(date):
-	var weekday = Time.get_datetime_dict_from_unix_time(date)["weekday"]
-	return weekday == 5 or weekday == 6
+	var weekday = get_weekday(date)
+	return weekday == WEEKDAY_FRIDAY or weekday == WEEKDAY_SATURDAY
+
+
+func get_weekday(date: int) -> int:
+	return int(Time.get_datetime_dict_from_unix_time(date)["weekday"])
 
 
 func is_holiday(date):

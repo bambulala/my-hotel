@@ -192,6 +192,8 @@ func get_operator_entries_on_duty(timestamp: int) -> Array:
 		return result
 	for employee in zamestnanci.get_employees(SECTION_ID):
 		var employee_id = str(employee.get("id", ""))
+		if is_emergency_substitute_employee(timestamp, employee_id):
+			continue
 		if zamestnanci.has_method("is_employee_active_on_date") and not bool(zamestnanci.is_employee_active_on_date(SECTION_ID, employee_id, timestamp)):
 			continue
 		if str(employee.get("position", "")) != OPERATOR_POSITION:
@@ -207,6 +209,8 @@ func get_director_entries_on_duty(timestamp: int, minimum_hours = 0.0) -> Array:
 		return result
 	for employee in zamestnanci.get_employees(SECTION_ID):
 		var employee_id = str(employee.get("id", ""))
+		if is_emergency_substitute_employee(timestamp, employee_id):
+			continue
 		if zamestnanci.has_method("is_employee_active_on_date") and not bool(zamestnanci.is_employee_active_on_date(SECTION_ID, employee_id, timestamp)):
 			continue
 		if str(employee.get("position", "")) != DIRECTOR_POSITION:
@@ -215,6 +219,37 @@ func get_director_entries_on_duty(timestamp: int, minimum_hours = 0.0) -> Array:
 		if hours > 0.0 and hours >= float(minimum_hours):
 			result.append(employee)
 	return result
+
+
+func get_emergency_substitution_candidates(timestamp: int) -> Array:
+	var result = []
+	if zamestnanci == null:
+		return result
+	for employee in zamestnanci.get_employees(SECTION_ID):
+		var employee_id = str(employee.get("id", ""))
+		if is_emergency_substitute_employee(timestamp, employee_id):
+			continue
+		if zamestnanci.has_method("is_employee_active_on_date") and not bool(zamestnanci.is_employee_active_on_date(SECTION_ID, employee_id, timestamp)):
+			continue
+		var position = str(employee.get("position", ""))
+		if position != OPERATOR_POSITION and position != DIRECTOR_POSITION:
+			continue
+		var hours = float(zamestnanci.get_shift_hours(SECTION_ID, employee_id, timestamp))
+		if hours <= 0.0:
+			continue
+		result.append({
+			"section": SECTION_ID,
+			"employee_id": employee_id,
+			"id": employee_id,
+			"name": str(employee.get("name", "")),
+			"position": position,
+			"hours": hours
+		})
+	return result
+
+
+func is_emergency_substitute_employee(timestamp: int, employee_id: String) -> bool:
+	return oddelenia != null and oddelenia.has_method("is_emergency_substitute_employee") and bool(oddelenia.is_emergency_substitute_employee(timestamp, employee_id))
 
 
 func get_employee_satisfaction(employee: Dictionary) -> float:

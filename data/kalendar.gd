@@ -9,6 +9,7 @@ var holidays = []
 var rooms = []
 var days = []
 var easter_days_by_year = {}
+var hotel_closed_days = {}
 
 
 func _ready():
@@ -140,8 +141,108 @@ func get_room_by_number(room_number: int) -> Dictionary:
 	return {}
 
 
+func close_hotel_day(timestamp: int, source_rooms: Array, reservations: Array) -> Dictionary:
+	var day = normalize_day_timestamp(timestamp)
+	if is_hotel_closed_day(day):
+		return {"ok": false, "message": "Hotel je v tento deň už zatvorený."}
+	if has_reservation_on_hotel_closure_day(day, reservations):
+		return {"ok": false, "message": "Nie je možné zatvoriť hotel, existujú rezervácie!"}
+	hotel_closed_days[str(day)] = true
+	print("kalendar debug: zatvorený hotel ", format_date(day), ", blokovaných izieb: ", get_blockable_rooms(source_rooms).size())
+	return {"ok": true, "message": "Hotel zatvorený: " + format_date(day)}
+
+
+func open_hotel_day(timestamp: int) -> Dictionary:
+	var day = normalize_day_timestamp(timestamp)
+	if not is_hotel_closed_day(day):
+		return {"ok": false, "message": "Hotel v tento deň nie je zatvorený."}
+	hotel_closed_days.erase(str(day))
+	print("kalendar debug: otvorený hotel ", format_date(day))
+	return {"ok": true, "message": "Hotel otvorený: " + format_date(day)}
+
+
+func is_hotel_closed_day(timestamp: int) -> bool:
+	return bool(hotel_closed_days.get(str(normalize_day_timestamp(timestamp)), false))
+
+
+func is_room_blocked_for_reservation(room_number: int, reservation: Dictionary) -> bool:
+	if hotel_closed_days.is_empty():
+		return false
+	var reservation_slots = get_reservation_slots_from_reservation(reservation)
+	for day_key in hotel_closed_days.keys():
+		if slots_overlap(reservation_slots, get_hotel_closure_slots(int(day_key))):
+			return true
+	return false
+
+
+func has_reservation_on_hotel_closure_day(timestamp: int, reservations: Array) -> bool:
+	var closure_slots = get_hotel_closure_slots(timestamp)
+	for reservation in reservations:
+		if is_rejected_reservation(reservation):
+			continue
+		if get_assigned_room_numbers(reservation).is_empty():
+			continue
+		if slots_overlap(closure_slots, get_reservation_slots_from_reservation(reservation)):
+			return true
+	return false
+
+
+func get_hotel_closure_slots(timestamp: int) -> Array:
+	var day = normalize_day_timestamp(timestamp)
+	return [
+		get_slot_key(day, SLOT_AFTERNOON),
+		get_slot_key(day + SECONDS_PER_DAY, SLOT_MORNING)
+	]
+
+
+func get_hotel_closure_entries(source_rooms: Array) -> Array:
+	var entries = []
+	var blockable_rooms = get_blockable_rooms(source_rooms)
+	for day_key in hotel_closed_days.keys():
+		var day = int(day_key)
+		for room in blockable_rooms:
+			entries.append({
+				"room_number": int(room.get("number", 0)),
+				"arrival": day,
+				"departure": day + SECONDS_PER_DAY
+			})
+	return entries
+
+
+func get_blockable_rooms(source_rooms: Array) -> Array:
+	var result = []
+	for room in source_rooms:
+		if bool(room.get("unlocked", false)) and not bool(room.get("closed", false)):
+			result.append(room)
+	return result
+
+
+func get_reservation_slots_from_reservation(reservation: Dictionary) -> Array:
+	var stay = reservation.get("stay", {})
+	return get_reservation_slots(int(stay.get("arrival", 0)), int(stay.get("departure", 0)))
+
+
+func get_assigned_room_numbers(reservation: Dictionary) -> Array:
+	var result = []
+	for room in reservation.get("assigned_rooms", []):
+		result.append(int(room.get("number", 0)) if room is Dictionary else int(room))
+	return result
+
+
+func normalize_day_timestamp(timestamp: int) -> int:
+	var d = Time.get_datetime_dict_from_unix_time(timestamp)
+	return create_date(int(d["year"]), int(d["month"]), int(d["day"]))
+
+
 func get_slot_key(timestamp: int, slot: String) -> String:
 	return str(timestamp) + "_" + slot
+
+
+func slots_overlap(a: Array, b: Array) -> bool:
+	for slot in a:
+		if b.has(slot):
+			return true
+	return false
 
 
 func get_reservation_slots(arrival_timestamp: int, departure_timestamp: int) -> Array:

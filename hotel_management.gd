@@ -1,12 +1,20 @@
 extends Node
 
 signal next_day_blocked(message)
+signal emergency_substitution_requested(message)
+signal external_help_requested(message)
 signal day_processed(summary)
 signal game_over_requested(message)
+
+var pending_emergency_substitution_date = 0
+var pending_external_help_date = 0
+var pending_external_help_hours = 0.0
+var pending_external_help_cost = 0.0
 
 const DEBUG_MONEY_AMOUNT = 100000.0
 const DEBUG_RESERVATION_AMOUNT = 10
 const RESERVATION_HISTORY_MONTHS = 3
+const EXTERNAL_HELP_HOURLY_BASE_COST = 40.0
 const PRICE_DEMAND_MULTIPLIERS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75]
 
 var debug_panel: PanelContainer
@@ -19,7 +27,8 @@ var debug_message_label: Label
 func _ready():
 	print("hotel manager debug: start hry")
 	print("hotel manager debug: datum: ", Datum.get_date_string())
-	setup_upgrade_manager()
+	sync_economy_to_current_date()
+	setup_events_manager()
 	setup_generator_synchronization()
 	setup_debug_panel()
 
@@ -150,16 +159,6 @@ func debug_add_money():
 		debug_message("Financie debug funkcia nenájdená.")
 
 
-func debug_unlock_all_upgrades():
-	var upgrades = get_node_or_null("Vylepsenia")
-	if upgrades != null and upgrades.has_method("debug_unlock_all_upgrades"):
-		var count = int(upgrades.debug_unlock_all_upgrades())
-		refresh_ui_after_debug_action()
-		debug_message("Odomknuté vylepšenia: " + str(count))
-	else:
-		debug_message("Vylepšenia node nenájdený.")
-
-
 func debug_unlock_all_rooms():
 	var rooms = get_node_or_null("Izby")
 	if rooms != null and rooms.has_method("debug_unlock_all_rooms"):
@@ -223,14 +222,12 @@ func debug_auto_assign_reservations():
 
 
 func debug_force_random_event():
-	var finance = get_finance_manager()
-	var amount = 100.0
-	if finance != null and finance.has_method("add_random_expense"):
-		finance.add_random_expense(amount)
-		refresh_ui_after_debug_action()
-		debug_message("Random event test: náhodný výdaj 100 €")
+	var events = get_events_manager()
+	if events != null and events.has_method("force_debug_random_expense"):
+		events.force_debug_random_expense(100.0)
+		debug_message("Test event pripravený na najbližší ďalší deň.")
 	else:
-		debug_message("Financie random event funkcia nenájdená.")
+		debug_message("Eventy debug funkcia nenájdená.")
 
 
 func debug_clear_all_reservations():
@@ -277,6 +274,7 @@ func debug_set_date_from_input():
 		return
 	Datum.datum = Datum.create_date(int(parsed["year"]), int(parsed["month"]), int(parsed["day"]))
 	Datum.update_year_special_days()
+	sync_economy_to_current_date()
 	refresh_ui_after_debug_action()
 	debug_message("Dátum nastavený: " + get_debug_today_iso())
 
@@ -389,10 +387,13 @@ func get_ui_manager():
 
 
 func get_finance_manager():
+	var finance = get_node_or_null("Financie")
+	if finance != null:
+		return finance
 	var ui = get_ui_manager()
 	if ui != null and "finance_content" in ui:
 		return ui.finance_content
-	return get_node_or_null("UI/Root/MainLayout/Screens/FinanceScreen/FinanceContent")
+	return null
 
 
 func get_reservation_source():
@@ -420,6 +421,14 @@ func get_ratings_manager():
 
 func get_advertisement_manager():
 	return get_node_or_null("Reklama")
+
+
+func get_events_manager():
+	return get_node_or_null("Eventy")
+
+
+func get_economy_manager():
+	return get_node_or_null("Ekonomika")
 
 
 func get_employees_manager():
@@ -467,6 +476,15 @@ func setup_generator_synchronization():
 
 func _on_generator_source_changed():
 	sync_generator_context()
+	refresh_today_new_reservation_prices()
+
+
+func refresh_today_new_reservation_prices() -> int:
+	var reservation_source = get_reservation_source()
+	var assignment_manager = get_assignment_manager()
+	if assignment_manager != null and assignment_manager.has_method("refresh_today_new_reservation_prices"):
+		return int(assignment_manager.refresh_today_new_reservation_prices(reservation_source))
+	return 0
 
 
 func sync_generator_context():
@@ -475,55 +493,40 @@ func sync_generator_context():
 	sync_generator_meal_settings()
 
 
+func sync_economy_to_current_date():
+	var economy = get_economy_manager()
+	if economy != null and economy.has_method("sync_to_current_year"):
+		economy.sync_to_current_year()
+
+
+func process_economy_date_change(date: Dictionary):
+	var economy = get_economy_manager()
+	if economy != null and economy.has_method("process_date_change"):
+		economy.process_date_change(date)
+
+
 func debug_message(text: String):
 	print("hotel manager debug panel: ", text)
 	if debug_message_label != null:
 		debug_message_label.text = text
 
 
-func setup_upgrade_manager():
-	var upgrades = get_node_or_null("Vylepsenia")
-	if upgrades == null:
-		push_warning("hotel manager debug: Vylepsenia node sa nenasiel")
+func setup_events_manager():
+	var events = get_events_manager()
+	if events == null:
+		push_warning("hotel manager debug: Eventy node sa nenašiel")
 		return
-	var purchase_callable = Callable(self, "_on_upgrade_purchased")
-	if upgrades.has_signal("upgrade_purchased") and not upgrades.upgrade_purchased.is_connected(purchase_callable):
-		upgrades.upgrade_purchased.connect(purchase_callable)
-
-
-func _on_upgrade_purchased(upgrade_id: String, effects: Array):
-	print("hotel manager debug: zakupene vylepsenie ", upgrade_id, ", pocet efektov: ", effects.size())
-	dispatch_upgrade_effects(effects)
-
-
-func dispatch_upgrade_effects(effects: Array):
-	for effect in effects:
-		var target = str(effect.get("target", ""))
-		var target_node = get_upgrade_effect_target(target)
-		if target_node != null and target_node.has_method("apply_upgrade_effect"):
-			target_node.apply_upgrade_effect(effect)
-
-
-func get_upgrade_effect_target(target: String):
-	match target:
-		"rooms":
-			return get_node_or_null("Izby")
-		"employees":
-			return get_node_or_null("Zamestnanci")
-		"departments", "oddelenia":
-			return get_node_or_null("Oddelenia")
-		"reservations":
-			return get_node_or_null("Rezervacie/Zoznam rezervacii")
-		"ratings":
-			return get_node_or_null("Hodnotenia")
-		"hotel":
-			return self
-		_:
-			return null
-
-
-func apply_upgrade_effect(effect: Dictionary):
-	print("hotel manager debug: hotel efekt pripraveny: ", effect)
+	if events.has_method("setup"):
+		events.setup({
+			"hotel": self,
+			"finance": get_finance_manager(),
+			"employees": get_employees_manager(),
+			"ratings": get_ratings_manager(),
+			"rooms": get_rooms_manager(),
+			"departments": get_departments_manager(),
+			"reservations": get_reservation_source(),
+			"advertisement": get_advertisement_manager()
+		})
 
 
 func process_next_day_from_ui(ui):
@@ -543,6 +546,11 @@ func get_next_day_blocking_messages() -> Array:
 	if has_unresolved_reservations():
 		messages.append("Niektoré nové rezervácie ešte nemajú priradenú izbu alebo nie sú odmietnuté.")
 	var departments = get_departments_manager()
+	if departments != null and departments.has_method("get_tutorial_blocking_messages"):
+		var tutorial_messages = departments.get_tutorial_blocking_messages()
+		if tutorial_messages is Array:
+			for tutorial_message in tutorial_messages:
+				messages.append(str(tutorial_message))
 	if departments != null and departments.has_method("get_uncovered_workload_messages_for_date"):
 		var target_date = Datum.get_timestamp() + 86400
 		var employee_messages = departments.get_uncovered_workload_messages_for_date(target_date)
@@ -551,6 +559,103 @@ func get_next_day_blocking_messages() -> Array:
 			for message in employee_messages:
 				messages.append("- " + str(message))
 	return messages
+
+
+func get_next_day_workload_blocking_messages() -> Array:
+	sync_department_reservations()
+	var departments = get_departments_manager()
+	if departments == null or not departments.has_method("get_uncovered_workload_messages_for_date"):
+		return []
+	var target_date = Datum.get_timestamp() + 86400
+	return departments.get_uncovered_workload_messages_for_date(target_date)
+
+
+func get_emergency_substitution_offer_for_next_day() -> Dictionary:
+	var departments = get_departments_manager()
+	if departments == null or not departments.has_method("get_emergency_substitution_offer"):
+		return {"can_use": false, "has_candidates": false, "missing_hours": 0.0, "available_hours": 0.0, "candidates": []}
+	return departments.get_emergency_substitution_offer(Datum.get_timestamp() + 86400)
+
+
+func get_external_help_hourly_cost(timestamp: int = -1) -> float:
+	var target_timestamp = timestamp
+	if target_timestamp < 0:
+		target_timestamp = Datum.get_timestamp()
+	var target_date = Time.get_datetime_dict_from_unix_time(target_timestamp)
+	var target_year = int(target_date.get("year", int(Datum.get_date_dict()["year"])))
+	var finance = get_finance_manager()
+	var multiplier = 1.0
+	if finance != null and finance.has_method("get_general_price_multiplier"):
+		multiplier = float(finance.get_general_price_multiplier(target_year))
+	return round_money(EXTERNAL_HELP_HOURLY_BASE_COST * multiplier)
+
+
+func get_external_help_offer_for_next_day() -> Dictionary:
+	var departments = get_departments_manager()
+	var target_date = Datum.get_timestamp() + 86400
+	if departments == null or not departments.has_method("get_uncovered_workload_details_for_date"):
+		return {"can_use": false, "missing_hours": 0.0, "cost": 0.0, "hourly_cost": get_external_help_hourly_cost(target_date)}
+	var details = departments.get_uncovered_workload_details_for_date(target_date)
+	var missing_hours = max(float(details.get("missing_hours", 0.0)), 0.0)
+	var hourly_cost = get_external_help_hourly_cost(target_date)
+	return {
+		"can_use": missing_hours > 0.001,
+		"missing_hours": missing_hours,
+		"cost": round_money(missing_hours * hourly_cost),
+		"hourly_cost": hourly_cost
+	}
+
+
+func apply_pending_emergency_substitution() -> Dictionary:
+	var target_date = pending_emergency_substitution_date
+	pending_emergency_substitution_date = 0
+	if target_date <= 0:
+		target_date = Datum.get_timestamp() + 86400
+	var departments = get_departments_manager()
+	if departments == null or not departments.has_method("apply_emergency_substitution"):
+		return {"ok": false, "message": "Oddelenia nie sú dostupné."}
+	return departments.apply_emergency_substitution(target_date)
+
+
+func process_next_day_with_emergency_substitution(ui):
+	var result = apply_pending_emergency_substitution()
+	if not bool(result.get("ok", false)):
+		next_day_blocked.emit(str(result.get("message", "Núdzový záskok sa nepodarilo použiť.")))
+		return
+	process_next_day(ui)
+
+
+func apply_pending_external_help() -> Dictionary:
+	var target_date = pending_external_help_date
+	var hours = pending_external_help_hours
+	var cost = pending_external_help_cost
+	pending_external_help_date = 0
+	pending_external_help_hours = 0.0
+	pending_external_help_cost = 0.0
+	if target_date <= 0:
+		target_date = Datum.get_timestamp() + 86400
+	if hours <= 0.001:
+		var offer = get_external_help_offer_for_next_day()
+		hours = float(offer.get("missing_hours", 0.0))
+		cost = float(offer.get("cost", 0.0))
+	var departments = get_departments_manager()
+	if departments == null or not departments.has_method("apply_external_help"):
+		return {"ok": false, "message": "Oddelenia nie sú dostupné."}
+	var result = departments.apply_external_help(target_date, hours, cost)
+	if not bool(result.get("ok", false)):
+		return result
+	var finance = get_finance_manager()
+	if finance != null and finance.has_method("add_random_expense"):
+		finance.add_random_expense(cost)
+	return result
+
+
+func process_next_day_with_external_help(ui):
+	var result = apply_pending_external_help()
+	if not bool(result.get("ok", false)):
+		next_day_blocked.emit(str(result.get("message", "Externú výpomoc sa nepodarilo použiť.")))
+		return
+	process_next_day(ui)
 
 
 func is_assignment_complete(reservation: Dictionary) -> bool:
@@ -562,6 +667,24 @@ func remove_rejected_reservations() -> int:
 	var reservation_source = get_reservation_source()
 	if reservation_source != null and reservation_source.has_method("remove_rejected_reservations"):
 		return reservation_source.remove_rejected_reservations().size()
+	return 0
+
+
+func process_confirmed_rejections_for_date(date: int) -> Dictionary:
+	var reservation_source = get_reservation_source()
+	if reservation_source == null or not reservation_source.has_method("process_confirmed_rejections_for_date"):
+		return {"count": 0, "reviews": 0, "reservations": []}
+	var summary = reservation_source.process_confirmed_rejections_for_date(date)
+	if int(summary.get("reviews", 0)) > 0:
+		recalculate_average_hotel_rating()
+	return summary
+
+
+func seal_today_new_reservation_prices() -> int:
+	var reservation_source = get_reservation_source()
+	var assignment_manager = get_assignment_manager()
+	if assignment_manager != null and assignment_manager.has_method("seal_today_new_reservation_prices"):
+		return int(assignment_manager.seal_today_new_reservation_prices(reservation_source))
 	return 0
 
 
@@ -638,7 +761,7 @@ func get_occupied_room_numbers_for_night(night_date: int) -> Array:
 	for reservation in reservation_source.all_reservations:
 		if not (reservation is Dictionary):
 			continue
-		if str(reservation.get("status", "")) == "rejected_today":
+		if reservation_source.has_method("is_rejected_reservation") and bool(reservation_source.is_rejected_reservation(reservation)):
 			continue
 		var stay = reservation.get("stay", {})
 		var arrival = int(stay.get("arrival", 0))
@@ -693,6 +816,17 @@ func process_daily_extras_for_date(date: int) -> Dictionary:
 	if bool(summary.get("newly_processed", false)) and external_revenue > 0.0 and finance != null and finance.has_method("add_external_revenue"):
 		finance.add_external_revenue(external_revenue)
 	return summary
+
+
+func process_daily_events_for_date(date: int, day_context: Dictionary) -> Array:
+	var events = get_events_manager()
+	if events == null or not events.has_method("process_daily_events"):
+		return []
+	setup_events_manager()
+	var generated_events = events.process_daily_events(date, day_context)
+	if generated_events is Array and not generated_events.is_empty():
+		print("hotel manager debug: udalosti dnes: ", generated_events.size())
+	return generated_events
 
 
 func process_wellness_for_date(date: int) -> Dictionary:
@@ -828,9 +962,23 @@ func sync_generator_daily_reservation_modifiers():
 	if rooms != null and rooms.has_method("get_room_price_multiplier"):
 		price_multiplier = float(rooms.get_room_price_multiplier())
 	var rating = get_average_hotel_rating()
-	var final_percent = calculate_reservation_demand_percent(price_multiplier, rating)
-	generator.set_daily_reservation_modifiers(range_multiplier, final_percent)
-	print("hotel manager debug: denný dopyt rezervácií synchronizovaný, reklama x", range_multiplier, ", cena x", price_multiplier, ", hodnotenie ", rating, ", percento ", final_percent)
+	var demand_percent = calculate_reservation_demand_percent(price_multiplier, rating)
+	var upgrade_bonus_percent = get_daily_reservation_upgrade_bonus_percent()
+	var season_bonus_percent = get_daily_reservation_season_bonus_percent()
+	generator.set_daily_reservation_modifiers(range_multiplier, demand_percent, upgrade_bonus_percent, season_bonus_percent)
+	print("hotel manager debug: denný dopyt rezervácií synchronizovaný, bonus +", upgrade_bonus_percent + season_bonus_percent, ", reklama x", range_multiplier, ", cena x", price_multiplier, ", hodnotenie ", rating, ", percento ", demand_percent)
+
+
+func get_daily_reservation_upgrade_bonus_percent() -> float:
+	return 0.0
+
+
+func get_daily_reservation_season_bonus_percent() -> float:
+	var date = Datum.get_date_dict()
+	var month = int(date.get("month", 1))
+	if [1, 7, 8, 12].has(month):
+		return 0.30
+	return 0.0
 
 
 func sync_generator_meal_settings():
@@ -840,7 +988,16 @@ func sync_generator_meal_settings():
 		return
 	if not generator.has_method("set_meal_settings") or not finance.has_method("get_meal_generation_settings"):
 		return
-	generator.set_meal_settings(finance.get_meal_generation_settings())
+	var settings = finance.get_meal_generation_settings()
+	var departments = get_departments_manager()
+	var meals_active = true
+	if departments != null and departments.has_method("are_meal_departments_active"):
+		meals_active = bool(departments.are_meal_departments_active())
+	if not meals_active:
+		for meal_id in ["breakfast", "dinner"]:
+			if settings.has(meal_id) and settings[meal_id] is Dictionary:
+				settings[meal_id]["enabled"] = false
+	generator.set_meal_settings(settings)
 
 
 func calculate_reservation_demand_percent(price_multiplier: float, rating: float) -> float:
@@ -912,6 +1069,16 @@ func round_money(value: float) -> float:
 	return round(value * 100.0) / 100.0
 
 
+func format_hours(value: float) -> String:
+	var employees = get_employees_manager()
+	if employees != null and employees.has_method("format_hours"):
+		return str(employees.format_hours(value))
+	var rounded = round(float(value) * 10.0) / 10.0
+	if is_equal_approx(rounded, round(rounded)):
+		return str(int(round(rounded)))
+	return "%.1f" % rounded
+
+
 func process_next_day(ui):
 	var finance = get_finance_manager()
 	if finance != null and finance.has_method("should_game_over_before_next_day") and bool(finance.should_game_over_before_next_day()):
@@ -919,8 +1086,37 @@ func process_next_day(ui):
 		return
 	var blocking_messages = get_next_day_blocking_messages()
 	if not blocking_messages.is_empty():
+		if not has_unresolved_reservations():
+			var workload_messages = get_next_day_workload_blocking_messages()
+			var offer = get_emergency_substitution_offer_for_next_day()
+			if not workload_messages.is_empty() and bool(offer.get("can_use", false)):
+				pending_emergency_substitution_date = Datum.get_timestamp() + 86400
+				var text = "\n".join(blocking_messages)
+				text += "\n\nChceš použiť riaditeľa / prevádzkara na doplnenie chýbajúcich zmien?"
+				text += "\nChýba: " + format_hours(float(offer.get("missing_hours", 0.0))) + " h, dostupné: " + format_hours(float(offer.get("available_hours", 0.0))) + " h."
+				emergency_substitution_requested.emit(text)
+				return
+			if not workload_messages.is_empty():
+				var external_offer = get_external_help_offer_for_next_day()
+				if bool(external_offer.get("can_use", false)):
+					pending_external_help_date = Datum.get_timestamp() + 86400
+					pending_external_help_hours = float(external_offer.get("missing_hours", 0.0))
+					pending_external_help_cost = float(external_offer.get("cost", 0.0))
+					var text = "\n".join(blocking_messages)
+					if not bool(offer.get("has_candidates", false)):
+						text += "\n\nRiaditeľ / prevádzkar nie je k dispozícii."
+					else:
+						text += "\n\nRiaditeľ / prevádzkar sú k dispozícii len na " + format_hours(float(offer.get("available_hours", 0.0))) + " h, čo nestačí na všetky chýbajúce zmeny."
+					text += "\nChceš zavolať na výpomoc externú firmu?"
+					text += "\nCena: " + "%.2f" % pending_external_help_cost + " € (" + format_hours(pending_external_help_hours) + " h × " + "%.2f" % float(external_offer.get("hourly_cost", 0.0)) + " €/h)."
+					external_help_requested.emit(text)
+					return
 		next_day_blocked.emit("\n".join(blocking_messages))
 		return
+
+	var sealed_reservation_prices = seal_today_new_reservation_prices()
+	if sealed_reservation_prices > 0:
+		print("hotel manager debug: zapečatené ceny rezervácií: ", sealed_reservation_prices)
 
 	var removed_count = remove_rejected_reservations()
 	if removed_count > 0:
@@ -929,6 +1125,8 @@ func process_next_day(ui):
 	var old_date = Datum.get_timestamp()
 	Datum.next_day()
 	var new_date = Datum.get_timestamp()
+	var confirmed_rejection_summary = process_confirmed_rejections_for_date(new_date)
+	process_economy_date_change(Datum.get_date_dict())
 	print("hotel manager debug: dalsi den ", old_date, " -> ", new_date)
 
 	var technical_summary = process_room_technical_wear_for_night(old_date, new_date)
@@ -942,6 +1140,7 @@ func process_next_day(ui):
 			float(operations_effect.get("resignation_chance_multiplier", 1.0)),
 			bool(operations_effect.get("prevent_resignations", false))
 		)
+	var hiring_candidates = process_hiring_searches_for_date(new_date)
 	var maintenance_summary = process_maintenance_for_date(new_date)
 	var room_repair_warnings = get_room_repair_warnings_for_date(new_date)
 	var housekeeping_summary = process_housekeeping_for_date(new_date)
@@ -973,6 +1172,33 @@ func process_next_day(ui):
 
 	var generated_count = generate_reservations_for_new_day()
 	var auto_assign_summary = auto_assign_reservations_if_reception_on_duty(new_date)
+	var day_event_context = {
+		"old_date": old_date,
+		"new_date": new_date,
+		"earned": float(departure_summary.get("earned", 0.0)),
+		"departures": int(departure_summary.get("count", 0)),
+		"arrivals": arrivals,
+		"reviews": int(departure_summary.get("reviews", 0)),
+		"confirmed_rejections": int(confirmed_rejection_summary.get("count", 0)),
+		"confirmed_rejection_reviews": int(confirmed_rejection_summary.get("reviews", 0)),
+		"new_reservations": generated_count,
+		"auto_assigned": int(auto_assign_summary.get("assigned", 0)),
+		"rejected_removed": removed_count,
+		"old_removed": old_removed_count,
+		"month_closed": month_closed,
+		"kitchen_expense": kitchen_expense,
+		"wellness": wellness_summary,
+		"extras": extras_summary,
+		"operations": operations_effect,
+		"employee_daily": employee_daily_summary,
+		"hiring_candidates": hiring_candidates,
+		"room_technical": technical_summary,
+		"maintenance": maintenance_summary,
+		"room_repair_warnings": room_repair_warnings,
+		"housekeeping_deferred_rooms": int(housekeeping_summary.get("deferred_rooms", 0)),
+		"housekeeping_deferred_hours": float(housekeeping_summary.get("deferred_hours", 0.0))
+	}
+	var daily_events = process_daily_events_for_date(new_date, day_event_context)
 	var employees_for_snapshot = get_employees_manager()
 	if employees_for_snapshot != null and employees_for_snapshot.has_method("snapshot_current_month_salary_estimate"):
 		employees_for_snapshot.snapshot_current_month_salary_estimate()
@@ -995,6 +1221,8 @@ func process_next_day(ui):
 		"departures": int(departure_summary.get("count", 0)),
 		"arrivals": arrivals,
 		"reviews": int(departure_summary.get("reviews", 0)),
+		"confirmed_rejections": int(confirmed_rejection_summary.get("count", 0)),
+		"confirmed_rejection_reviews": int(confirmed_rejection_summary.get("reviews", 0)),
 		"new_reservations": generated_count,
 		"auto_assigned": int(auto_assign_summary.get("assigned", 0)),
 		"rejected_removed": removed_count,
@@ -1005,16 +1233,24 @@ func process_next_day(ui):
 		"extras": extras_summary,
 		"operations": operations_effect,
 		"employee_daily": employee_daily_summary,
+		"hiring_candidates": hiring_candidates,
 		"room_technical": technical_summary,
 		"maintenance": maintenance_summary,
 		"room_repair_warnings": room_repair_warnings,
 		"housekeeping_deferred_rooms": int(housekeeping_summary.get("deferred_rooms", 0)),
 		"housekeeping_deferred_hours": float(housekeeping_summary.get("deferred_hours", 0.0)),
-		"events": []
+		"events": daily_events
 	}
 	if finance != null and finance.has_method("check_bankruptcy_after_day"):
 		summary["finance_notification"] = finance.check_bankruptcy_after_day()
 	day_processed.emit(summary)
+
+
+func process_hiring_searches_for_date(date: int) -> Array:
+	var employees = get_employees_manager()
+	if employees == null or not employees.has_method("process_hiring_searches_for_day"):
+		return []
+	return employees.process_hiring_searches_for_day(date)
 
 
 func auto_assign_reservations_if_reception_on_duty(timestamp: int) -> Dictionary:

@@ -4,22 +4,231 @@ var ui
 var reservation_info_popup: PopupPanel
 var reservation_actions_popup: PopupPanel
 var room_detail_popup: PopupPanel
-var reject_confirmation_dialog: ConfirmationDialog
-var move_confirmation_dialog: ConfirmationDialog
-var room_action_confirmation_dialog: ConfirmationDialog
+var day_detail_popup: PopupPanel
+var calendar_confirmation_popup: PopupPanel
+var day_action_error_dialog: AcceptDialog
 var pending_reject_reservation_id = -1
 var moving_reservation_id = -1
 var moving_from_room = -1
 var pending_move_to_room = -1
 var pending_room_action = ""
 var pending_room_number = 0
+var pending_day_action = ""
+var pending_day_timestamp = 0
+var calendar_filter_frame: Node
+var calendar_room_filter = "all"
+var calendar_room_subfilter = "all"
+var calendar_filter_buttons = {}
+var calendar_subfilter_buttons = {}
 const RESERVATION_INFO_POPUP_SIZE = Vector2i(360, 250)
 const RESERVATION_ACTIONS_POPUP_SIZE = Vector2i(134, 74)
 const ROOM_DETAIL_POPUP_SIZE = Vector2i(430, 288)
+const DAY_DETAIL_POPUP_SIZE = Vector2i(260, 190)
+const CALENDAR_CONFIRM_POPUP_SIZE = Vector2i(500, 210)
+const CALENDAR_BLUE = Color(0.22, 0.58, 0.95)
+const CALENDAR_BLUE_SOFT = Color(0.46, 0.74, 1.0)
+const CALENDAR_BLUE_DARK = Color(0.06, 0.14, 0.23)
+const CALENDAR_WARNING_RED = Color(0.95, 0.24, 0.24)
+const CALENDAR_FILTER_LABEL_WIDTH = 158
 
 
 func setup(owner):
 	ui = owner
+	set_process_unhandled_input(true)
+
+
+func _unhandled_input(event):
+	if moving_reservation_id <= 0:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		cancel_move_mode()
+		get_viewport().set_input_as_handled()
+
+
+func setup_room_filter_row(frame: Node):
+	if frame == null or ui == null:
+		return
+	calendar_filter_frame = frame
+	var filter_row = frame.get_node_or_null("CalendarRoomFilterRow")
+	if filter_row == null:
+		filter_row = HBoxContainer.new()
+		filter_row.name = "CalendarRoomFilterRow"
+		filter_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		filter_row.custom_minimum_size = Vector2(0, 30)
+		filter_row.add_theme_constant_override("separation", 6)
+		frame.add_child(filter_row)
+	else:
+		ui.clear_container(filter_row)
+	calendar_filter_buttons.clear()
+	filter_row.add_child(create_filter_label_badge("filtrovať izby:"))
+	for option in get_room_filter_options():
+		var button = Button.new()
+		button.text = str(option["label"])
+		button.custom_minimum_size = Vector2(58 if str(option["key"]) != "all" else 76, 24)
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(Callable(self, "_on_room_filter_pressed").bind(str(option["key"])))
+		filter_row.add_child(button)
+		calendar_filter_buttons[str(option["key"])] = button
+	setup_room_subfilter_row(frame)
+	update_room_filter_buttons()
+
+
+func setup_room_subfilter_row(frame: Node):
+	if frame == null or ui == null:
+		return
+	var subfilter_row = frame.get_node_or_null("CalendarRoomSubfilterRow")
+	if subfilter_row == null:
+		subfilter_row = HBoxContainer.new()
+		subfilter_row.name = "CalendarRoomSubfilterRow"
+		subfilter_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		subfilter_row.custom_minimum_size = Vector2(0, 28)
+		subfilter_row.add_theme_constant_override("separation", 6)
+		frame.add_child(subfilter_row)
+	else:
+		ui.clear_container(subfilter_row)
+	calendar_subfilter_buttons.clear()
+	var spacer = Control.new()
+	spacer.custom_minimum_size = Vector2(CALENDAR_FILTER_LABEL_WIDTH, 24)
+	subfilter_row.add_child(spacer)
+	for option in get_room_subfilter_options():
+		var button = Button.new()
+		button.text = str(option["label"])
+		button.custom_minimum_size = Vector2(128 if str(option["key"]).begins_with("bed_") else 88, 24)
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(Callable(self, "_on_room_subfilter_pressed").bind(str(option["key"])))
+		subfilter_row.add_child(button)
+		calendar_subfilter_buttons[str(option["key"])] = button
+	update_room_subfilter_buttons()
+
+
+func get_room_filter_options() -> Array:
+	return [
+		{"key": "all", "label": "všetky"},
+		{"key": "single", "label": "1L"},
+		{"key": "double", "label": "2L"},
+		{"key": "triple", "label": "3L"},
+		{"key": "suite", "label": "Suite"},
+		{"key": "apartment", "label": "Apt"}
+	]
+
+
+func get_room_subfilter_options() -> Array:
+	var options = [
+		{"key": "all", "label": "všetky"},
+		{"key": "bath_bathtub", "label": "s vaňou"},
+		{"key": "bath_shower", "label": "so sprchou"}
+	]
+	if calendar_room_filter == "double":
+		options.insert(1, {"key": "bed_double", "label": "manželské postele"})
+		options.insert(2, {"key": "bed_separate", "label": "oddelené postele"})
+	return options
+
+
+func _on_room_filter_pressed(filter_key: String):
+	if calendar_room_filter == filter_key:
+		calendar_room_subfilter = "all"
+	else:
+		calendar_room_filter = filter_key
+		calendar_room_subfilter = "all"
+	setup_room_subfilter_row(calendar_filter_frame)
+	refresh_filtered_calendar()
+	update_room_filter_buttons()
+
+
+func _on_room_subfilter_pressed(filter_key: String):
+	if calendar_room_subfilter == filter_key:
+		return
+	calendar_room_subfilter = filter_key
+	refresh_filtered_calendar()
+	update_room_subfilter_buttons()
+
+
+func refresh_filtered_calendar():
+	if ui == null:
+		return
+	ui.build_calendar_model()
+	if ui.calendar_body_scroll != null:
+		ui.calendar_body_scroll.scroll_vertical = 0
+		ui._sync_calendar_room_scroll(0)
+	ui.populate_calendar_view()
+
+
+func update_room_filter_buttons():
+	if ui == null:
+		return
+	for key in calendar_filter_buttons.keys():
+		var button = calendar_filter_buttons[key]
+		if button == null:
+			continue
+		var active = str(key) == calendar_room_filter
+		ui.apply_button_style(button, Color(0.54, 0.78, 1.0) if active else CALENDAR_BLUE_DARK, 4)
+		button.add_theme_color_override("font_color", Color.BLACK if active else Color.WHITE)
+		button.add_theme_color_override("font_hover_color", Color.BLACK if active else Color.WHITE)
+		button.add_theme_color_override("font_pressed_color", Color.BLACK if active else Color.WHITE)
+
+
+func update_room_subfilter_buttons():
+	if ui == null:
+		return
+	for key in calendar_subfilter_buttons.keys():
+		var button = calendar_subfilter_buttons[key]
+		if button == null:
+			continue
+		var active = str(key) == calendar_room_subfilter
+		ui.apply_button_style(button, Color(0.54, 0.78, 1.0) if active else CALENDAR_BLUE_DARK, 4)
+		button.add_theme_color_override("font_color", Color.BLACK if active else Color.WHITE)
+		button.add_theme_color_override("font_hover_color", Color.BLACK if active else Color.WHITE)
+		button.add_theme_color_override("font_pressed_color", Color.BLACK if active else Color.WHITE)
+
+
+func create_filter_label_badge(text: String) -> PanelContainer:
+	var holder = PanelContainer.new()
+	holder.custom_minimum_size = Vector2(CALENDAR_FILTER_LABEL_WIDTH, 28)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.12, 0.20, 0.96)
+	style.border_color = CALENDAR_BLUE_SOFT
+	style.set_border_width_all(1)
+	style.border_width_bottom = 3
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 3
+	style.content_margin_bottom = 3
+	holder.add_theme_stylebox_override("panel", style)
+	var label = Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", Color(0.82, 0.92, 1.0))
+	holder.add_child(label)
+	return holder
+
+
+func filter_calendar_rooms(source_rooms: Array) -> Array:
+	var filtered = []
+	for room in source_rooms:
+		if not calendar_room_matches_filter(room):
+			continue
+		filtered.append(room)
+	return filtered
+
+
+func calendar_room_matches_filter(room: Dictionary) -> bool:
+	if calendar_room_filter != "all" and str(room.get("type", "")) != calendar_room_filter:
+		return false
+	match calendar_room_subfilter:
+		"bath_bathtub":
+			return str(room.get("bathroom", "")) == "bathtub"
+		"bath_shower":
+			return str(room.get("bathroom", "")) == "shower"
+		"bed_double":
+			return str(room.get("type", "")) == "double" and bool(room.get("double_bed", false))
+		"bed_separate":
+			return str(room.get("type", "")) == "double" and not bool(room.get("double_bed", false))
+		_:
+			return true
 
 
 func populate_view():
@@ -40,18 +249,47 @@ func populate_view():
 
 func create_hover_buttons():
 	clear_hover_buttons()
+	create_day_header_buttons()
 	create_room_hover_buttons()
 	create_reservation_hover_buttons()
 	create_move_candidate_buttons()
+	create_move_cancel_button()
 
 
 func clear_hover_buttons():
-	for container in [ui.calendar_room_grid, ui.calendar_body_grid]:
+	for container in [ui.calendar_header_grid, ui.calendar_room_grid, ui.calendar_body_grid]:
 		if container == null:
 			continue
 		for child in container.get_children():
 			if child.is_in_group("calendar_hover_button"):
 				child.queue_free()
+
+
+func create_day_header_buttons():
+	if ui.calendar_header_grid == null:
+		return
+	for i in range(ui.calendar_days.size()):
+		var day = ui.calendar_days[i]
+		var rect = Rect2(i * ui.DAY_WIDTH, 0, ui.DAY_WIDTH, ui.HEADER_HEIGHT)
+		var button = create_day_header_button(rect, int(day.get("timestamp", 0)))
+		ui.calendar_header_grid.add_child(button)
+
+
+func create_day_header_button(rect: Rect2, timestamp: int) -> Button:
+	var button = Button.new()
+	button.position = rect.position
+	button.size = rect.size
+	button.text = ""
+	button.flat = false
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_to_group("calendar_hover_button")
+	button.add_theme_stylebox_override("normal", make_room_header_button_style(Color(1, 1, 1, 0)))
+	button.add_theme_stylebox_override("hover", make_room_header_button_style(Color(1, 1, 1, 0.42)))
+	button.add_theme_stylebox_override("pressed", make_room_header_button_style(Color(0.82, 0.82, 0.82, 0.48)))
+	button.add_theme_stylebox_override("focus", make_room_header_button_style(Color(1, 1, 1, 0)))
+	button.gui_input.connect(Callable(self, "_on_day_header_button_gui_input").bind(timestamp, button))
+	return button
 
 
 func create_room_hover_buttons():
@@ -166,6 +404,33 @@ func create_move_candidate_button(rect: Rect2, reservation_id: int, from_room: i
 	return button
 
 
+func create_move_cancel_button():
+	if moving_reservation_id <= 0 or ui == null or ui.calendar_body_grid == null:
+		return
+	var button = Button.new()
+	button.text = "zrušiť presun"
+	button.custom_minimum_size = Vector2(126, 30)
+	button.size = Vector2(126, 30)
+	button.position = get_move_cancel_button_position()
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_to_group("calendar_hover_button")
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	ui.apply_button_style(button, CALENDAR_BLUE_DARK, 6)
+	button.pressed.connect(Callable(self, "_on_cancel_move_pressed"))
+	ui.calendar_body_grid.add_child(button)
+
+
+func get_move_cancel_button_position() -> Vector2:
+	var position = Vector2(8, 8)
+	if ui != null and ui.calendar_body_scroll != null:
+		position.x = float(ui.calendar_body_scroll.scroll_horizontal) + 8.0
+		position.y = float(ui.calendar_body_scroll.scroll_vertical) + 8.0
+	return position
+
+
 func make_move_candidate_style(state: String, hovered: bool) -> StyleBoxFlat:
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(1.0, 1.0, 1.0, 0.92 if hovered else 0.78)
@@ -195,11 +460,180 @@ func _on_reservation_action_button_gui_input(event: InputEvent, reservation_id: 
 			show_reservation_info_popup(reservation_id, room_number, source_button)
 
 
+func _on_day_header_button_gui_input(event: InputEvent, timestamp: int, source_button: Button):
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		source_button.accept_event()
+		show_day_detail_popup(timestamp, source_button)
+
+
+func show_day_detail_popup(timestamp: int, source_button: Button):
+	hide_reservation_popups()
+	hide_room_detail_popup()
+	hide_day_detail_popup()
+
+	day_detail_popup = PopupPanel.new()
+	day_detail_popup.name = "DayDetailPopup"
+	day_detail_popup.unresizable = true
+	day_detail_popup.min_size = DAY_DETAIL_POPUP_SIZE
+	day_detail_popup.add_theme_stylebox_override("panel", make_reservation_popup_style())
+	add_child(day_detail_popup)
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(238, 166)
+	content.add_theme_constant_override("separation", 6)
+	day_detail_popup.add_child(content)
+
+	var stats = get_day_statistics(timestamp)
+	var info = Label.new()
+	info.text = build_day_statistics_text(timestamp, stats)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_theme_font_size_override("font_size", 12)
+	info.add_theme_color_override("font_color", Color(0.96, 0.96, 0.94))
+	content.add_child(info)
+
+	var action_button = Button.new()
+	action_button.text = "otvoriť hotel" if is_hotel_closed_day(timestamp) else "zatvoriť hotel"
+	action_button.custom_minimum_size = Vector2(220, 28)
+	ui.apply_button_style(action_button, Color(0.28, 0.18, 0.38) if not is_hotel_closed_day(timestamp) else Color(0.18, 0.34, 0.22), 4)
+	action_button.pressed.connect(Callable(self, "_on_hotel_day_action_pressed").bind(timestamp))
+	content.add_child(action_button)
+
+	var popup_position = Vector2i(0, 0)
+	if source_button != null:
+		popup_position = Vector2i(source_button.global_position + Vector2(0, source_button.size.y + 4))
+	day_detail_popup.popup(Rect2i(popup_position, DAY_DETAIL_POPUP_SIZE))
+	lock_popup_size(day_detail_popup, popup_position, DAY_DETAIL_POPUP_SIZE)
+
+
+func hide_day_detail_popup():
+	if day_detail_popup != null:
+		day_detail_popup.queue_free()
+		day_detail_popup = null
+
+
+func build_day_statistics_text(timestamp: int, stats: Dictionary) -> String:
+	return "%s\nObsadenosť: %.1f %% (%d/%d izieb)\nVoľné izby: %d\nPríchody izieb: %d\nOdchody izieb: %d\nRaňajky: %d\nVečere: %d" % [
+		ui.format_ui_date(timestamp),
+		float(stats.get("occupancy_percent", 0.0)),
+		int(stats.get("occupied_rooms", 0)),
+		int(stats.get("total_rooms", 0)),
+		int(stats.get("free_rooms", 0)),
+		int(stats.get("arrival_rooms", 0)),
+		int(stats.get("departure_rooms", 0)),
+		int(stats.get("breakfast", 0)),
+		int(stats.get("dinner", 0))
+	]
+
+
+func get_day_statistics(timestamp: int) -> Dictionary:
+	var total_rooms = get_unlocked_calendar_rooms().size()
+	var occupied_rooms = get_occupied_room_count_for_day(timestamp)
+	var arrivals = 0
+	var departures = 0
+	for reservation in ui.reservations:
+		if is_rejected_reservation(reservation) or get_assigned_room_numbers(reservation).is_empty():
+			continue
+		var stay = reservation.get("stay", {})
+		var room_count = get_assigned_room_numbers(reservation).size()
+		if int(stay.get("arrival", 0)) == timestamp:
+			arrivals += room_count
+		if int(stay.get("departure", 0)) == timestamp:
+			departures += room_count
+	var meal_counts = get_day_meal_counts(timestamp)
+	var free_rooms = max(total_rooms - occupied_rooms, 0)
+	return {
+		"total_rooms": total_rooms,
+		"occupied_rooms": occupied_rooms,
+		"free_rooms": free_rooms,
+		"occupancy_percent": (float(occupied_rooms) / float(total_rooms) * 100.0) if total_rooms > 0 else 0.0,
+		"arrival_rooms": arrivals,
+		"departure_rooms": departures,
+		"breakfast": int(meal_counts.get("breakfast", 0)),
+		"dinner": int(meal_counts.get("dinner", 0))
+	}
+
+
+func get_occupied_room_count_for_day(timestamp: int) -> int:
+	var occupied = []
+	var day_slots = get_day_occupancy_slots(timestamp)
+	for reservation in ui.reservations:
+		if is_rejected_reservation(reservation) or get_assigned_room_numbers(reservation).is_empty():
+			continue
+		if not slots_overlap(day_slots, get_reservation_slots_for_calendar(reservation)):
+			continue
+		for room_number in get_assigned_room_numbers(reservation):
+			if not occupied.has(int(room_number)):
+				occupied.append(int(room_number))
+	if is_hotel_closed_day(timestamp):
+		for room in get_unlocked_calendar_rooms():
+			var room_number = int(room.get("number", 0))
+			if not occupied.has(room_number):
+				occupied.append(room_number)
+	return occupied.size()
+
+
+func get_unlocked_calendar_rooms() -> Array:
+	var rooms = get_all_calendar_rooms()
+	var result = []
+	for room in rooms:
+		if bool(room.get("unlocked", false)) and not is_room_closed(room):
+			result.append(room)
+	return result
+
+
+func get_day_meal_counts(timestamp: int) -> Dictionary:
+	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_meal_counts"):
+		return ui.departments_manager.get_meal_counts(timestamp)
+	return {"breakfast": 0, "dinner": 0}
+
+
+func _on_hotel_day_action_pressed(timestamp: int):
+	hide_day_detail_popup()
+	pending_day_timestamp = timestamp
+	pending_day_action = "open" if is_hotel_closed_day(timestamp) else "close"
+	var text = "Naozaj chceš otvoriť hotel v tento deň?" if pending_day_action == "open" else "Naozaj chceš zatvoriť hotel v tento deň?"
+	show_calendar_confirmation("Hotel", text, Callable(self, "_on_day_action_confirmed"), Callable(self, "_on_day_action_canceled"))
+
+
+func _on_day_action_confirmed():
+	if pending_day_timestamp <= 0 or ui.calendar_manager == null:
+		return
+	var result = {}
+	if pending_day_action == "open" and ui.calendar_manager.has_method("open_hotel_day"):
+		result = ui.calendar_manager.open_hotel_day(pending_day_timestamp)
+	elif pending_day_action == "close" and ui.calendar_manager.has_method("close_hotel_day"):
+		result = ui.calendar_manager.close_hotel_day(pending_day_timestamp, get_all_calendar_rooms(), ui.reservations)
+	if bool(result.get("ok", false)):
+		ui.request_refresh_all_views()
+	else:
+		show_day_action_error(str(result.get("message", "Akcia sa nepodarila.")))
+	pending_day_action = ""
+	pending_day_timestamp = 0
+
+
+func _on_day_action_canceled():
+	pending_day_action = ""
+	pending_day_timestamp = 0
+
+
+func show_day_action_error(message: String):
+	if day_action_error_dialog == null:
+		day_action_error_dialog = AcceptDialog.new()
+		day_action_error_dialog.name = "HotelDayActionError"
+		day_action_error_dialog.title = "Hotel"
+		day_action_error_dialog.ok_button_text = "OK"
+		add_child(day_action_error_dialog)
+		apply_calendar_warning_dialog_style(day_action_error_dialog)
+	day_action_error_dialog.dialog_text = message
+	day_action_error_dialog.popup_centered()
+
+
 func show_reservation_info_popup(reservation_id: int, room_number: int, source_button: Button):
 	var reservation = find_reservation_by_id(reservation_id)
 	if reservation.is_empty():
 		return
 	hide_reservation_popups()
+	hide_day_detail_popup()
 
 	var assigned_rooms = get_assigned_room_numbers(reservation)
 	var room = get_room_by_number(room_number)
@@ -232,9 +666,11 @@ func show_reservation_info_popup(reservation_id: int, room_number: int, source_b
 
 
 func show_reservation_actions_popup(reservation_id: int, room_number: int, source_button: Button):
-	if find_reservation_by_id(reservation_id).is_empty():
+	var reservation = find_reservation_by_id(reservation_id)
+	if reservation.is_empty() or not can_change_room_assignment(reservation):
 		return
 	hide_reservation_popups()
+	hide_day_detail_popup()
 
 	reservation_actions_popup = PopupPanel.new()
 	reservation_actions_popup.name = "ReservationActionsPopup"
@@ -282,6 +718,147 @@ func make_reservation_popup_style() -> StyleBoxFlat:
 	return style
 
 
+func make_calendar_confirmation_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.06, 0.09, 0.99)
+	style.border_color = CALENDAR_BLUE
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(7)
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	style.shadow_size = 10
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 14
+	style.content_margin_bottom = 12
+	return style
+
+
+func make_calendar_warning_dialog_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.025, 0.035, 0.04, 0.97)
+	style.border_color = CALENDAR_WARNING_RED
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 14
+	style.content_margin_bottom = 14
+	return style
+
+
+func make_calendar_warning_button_style(bg: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = CALENDAR_WARNING_RED
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 18
+	style.content_margin_right = 18
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
+
+func apply_calendar_warning_dialog_style(dialog: Window):
+	dialog.add_theme_stylebox_override("panel", make_calendar_warning_dialog_style())
+	dialog.add_theme_color_override("font_color", Color.WHITE)
+	dialog.add_theme_color_override("title_color", Color.WHITE)
+	if dialog.has_method("get_ok_button"):
+		var ok_button = dialog.call("get_ok_button")
+		if ok_button is Button:
+			ok_button.add_theme_stylebox_override("normal", make_calendar_warning_button_style(Color(0.09, 0.12, 0.13)))
+			ok_button.add_theme_stylebox_override("hover", make_calendar_warning_button_style(Color(0.14, 0.17, 0.18)))
+			ok_button.add_theme_stylebox_override("pressed", make_calendar_warning_button_style(Color(0.06, 0.08, 0.09)))
+			ok_button.add_theme_stylebox_override("focus", make_calendar_warning_button_style(Color(0.14, 0.17, 0.18)))
+			ok_button.add_theme_color_override("font_color", Color.WHITE)
+			ok_button.add_theme_color_override("font_hover_color", Color.WHITE)
+			ok_button.add_theme_color_override("font_pressed_color", Color.WHITE)
+
+
+func show_calendar_confirmation(title_text: String, message: String, confirm_callback: Callable, cancel_callback: Callable = Callable(), warning = false):
+	hide_calendar_confirmation()
+	calendar_confirmation_popup = PopupPanel.new()
+	calendar_confirmation_popup.name = "CalendarConfirmationPopup"
+	calendar_confirmation_popup.unresizable = true
+	calendar_confirmation_popup.add_theme_stylebox_override("panel", make_calendar_warning_dialog_style() if bool(warning) else make_calendar_confirmation_style())
+	add_child(calendar_confirmation_popup)
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(430, 0)
+	content.add_theme_constant_override("separation", 12)
+	calendar_confirmation_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = title_text
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var label = Label.new()
+	label.text = message
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(label)
+
+	var buttons = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	content.add_child(buttons)
+
+	var yes_button = Button.new()
+	yes_button.text = "ÁNO"
+	yes_button.custom_minimum_size = Vector2(120, 32)
+	apply_calendar_confirmation_button_style(yes_button, true, bool(warning))
+	yes_button.pressed.connect(func():
+		hide_calendar_confirmation()
+		confirm_callback.call()
+	)
+	buttons.add_child(yes_button)
+
+	var no_button = Button.new()
+	no_button.text = "NIE"
+	no_button.custom_minimum_size = Vector2(120, 32)
+	apply_calendar_confirmation_button_style(no_button, false, bool(warning))
+	no_button.pressed.connect(func():
+		hide_calendar_confirmation()
+		if cancel_callback.is_valid():
+			cancel_callback.call()
+	)
+	buttons.add_child(no_button)
+
+	calendar_confirmation_popup.popup_centered(CALENDAR_CONFIRM_POPUP_SIZE)
+	calendar_confirmation_popup.size = CALENDAR_CONFIRM_POPUP_SIZE
+	calendar_confirmation_popup.call_deferred("set_size", CALENDAR_CONFIRM_POPUP_SIZE)
+
+
+func apply_calendar_confirmation_button_style(button: Button, primary: bool, warning = false):
+	var normal = StyleBoxFlat.new()
+	normal.bg_color = (CALENDAR_WARNING_RED if primary else Color(0.13, 0.06, 0.06)) if bool(warning) else (CALENDAR_BLUE if primary else CALENDAR_BLUE_DARK)
+	normal.border_color = CALENDAR_WARNING_RED.lightened(0.20) if bool(warning) else CALENDAR_BLUE_SOFT
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(6)
+	var hover = normal.duplicate()
+	hover.bg_color = normal.bg_color.lightened(0.10)
+	var pressed = normal.duplicate()
+	pressed.bg_color = normal.bg_color.darkened(0.10)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", normal)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+
+
+func hide_calendar_confirmation():
+	if calendar_confirmation_popup != null:
+		calendar_confirmation_popup.queue_free()
+		calendar_confirmation_popup = null
+
+
 func lock_popup_size(popup: PopupPanel, popup_position: Vector2i, popup_size: Vector2i):
 	popup.size = popup_size
 	popup.position = popup_position
@@ -309,6 +886,7 @@ func show_room_detail_popup(room_number: int, source_button: Button):
 	if room.is_empty():
 		return
 	hide_reservation_popups()
+	hide_day_detail_popup()
 	hide_room_detail_popup()
 	if is_room_locked(room):
 		show_room_action_confirmation(room_number, "unlock", build_room_action_confirmation(room, "unlock"))
@@ -348,6 +926,43 @@ func show_room_detail_popup(room_number: int, source_button: Button):
 	lock_popup_size(room_detail_popup, popup_position, ROOM_DETAIL_POPUP_SIZE)
 
 
+func reopen_room_detail_popup(room_number: int, popup_position: Vector2i):
+	var room = get_room_by_number(room_number)
+	if room.is_empty():
+		hide_room_detail_popup()
+		return
+	hide_room_detail_popup()
+	room_detail_popup = PopupPanel.new()
+	room_detail_popup.name = "RoomDetailPopup"
+	room_detail_popup.unresizable = true
+	room_detail_popup.min_size = ROOM_DETAIL_POPUP_SIZE
+	room_detail_popup.add_theme_stylebox_override("panel", make_reservation_popup_style())
+	add_child(room_detail_popup)
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(406, 260)
+	content.add_theme_constant_override("separation", 6)
+	room_detail_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Izba " + str(room_number)
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", Color(0.96, 0.96, 0.94))
+	content.add_child(title)
+
+	add_room_type_row(content, room)
+	add_room_detail_row(content, "Poschodie", str(room.get("floor", "?")))
+	add_room_detail_row(content, "Kapacita", str(room.get("capacity", "?")) + " osoby")
+	add_room_bed_row(content, room)
+	add_room_bathroom_row(content, room)
+	add_room_technical_row(content, room)
+	add_room_detail_row(content, "Výhľad", "hory" if bool(room.get("mountain_view", false)) else "dolina")
+	add_room_detail_row(content, "Cena", format_finance_money(float(room.get("base_price_per_night", 0.0))) + " / noc")
+
+	room_detail_popup.popup(Rect2i(popup_position, ROOM_DETAIL_POPUP_SIZE))
+	lock_popup_size(room_detail_popup, popup_position, ROOM_DETAIL_POPUP_SIZE)
+
+
 func add_room_type_row(parent: Node, room: Dictionary):
 	var finance = get_finance_manager()
 	var room_number = int(room.get("number", 0))
@@ -359,13 +974,13 @@ func add_room_type_row(parent: Node, room: Dictionary):
 	if finance.has_method("is_room_max_level") and bool(finance.is_room_max_level(room)):
 		add_room_row_note(row, "max")
 		return
-	var cost = get_room_upgrade_cost()
+	var cost = get_room_upgrade_cost(room_number)
 	var button = create_room_popup_button("vylepšiť " + format_finance_money(cost))
 	button.disabled = finance.current_balance < cost or not can_upgrade_room_level(room)
 	var block_reason = get_room_upgrade_block_reason(room)
 	if block_reason != "":
 		button.tooltip_text = block_reason
-	button.pressed.connect(Callable(self, "show_room_action_confirmation").bind(room_number, "level", build_room_action_confirmation(room, "level")))
+	button.pressed.connect(Callable(self, "execute_room_action").bind(room_number, "level"))
 	row.add_child(button)
 
 
@@ -377,10 +992,10 @@ func add_room_bed_row(parent: Node, room: Dictionary):
 	if finance == null or not can_change_bed(room):
 		return
 	var room_number = int(room.get("number", 0))
-	var cost = get_room_change_cost()
+	var cost = get_room_change_cost(room_number, "bed")
 	var button = create_room_popup_button("zmeniť " + format_finance_money(cost))
 	button.disabled = finance.current_balance < cost
-	button.pressed.connect(Callable(self, "show_room_action_confirmation").bind(room_number, "bed", build_room_action_confirmation(room, "bed")))
+	button.pressed.connect(Callable(self, "execute_room_action").bind(room_number, "bed"))
 	row.add_child(button)
 
 
@@ -391,10 +1006,10 @@ func add_room_bathroom_row(parent: Node, room: Dictionary):
 	if finance == null:
 		return
 	var room_number = int(room.get("number", 0))
-	var cost = get_room_change_cost()
+	var cost = get_room_change_cost(room_number, "bathroom")
 	var button = create_room_popup_button("zmeniť " + format_finance_money(cost))
 	button.disabled = finance.current_balance < cost
-	button.pressed.connect(Callable(self, "show_room_action_confirmation").bind(room_number, "bathroom", build_room_action_confirmation(room, "bathroom")))
+	button.pressed.connect(Callable(self, "execute_room_action").bind(room_number, "bathroom"))
 	row.add_child(button)
 
 
@@ -465,48 +1080,44 @@ func show_room_action_confirmation(room_number: int, action: String, text: Strin
 		return
 	pending_room_number = room_number
 	pending_room_action = action
-	var dialog = get_room_action_confirmation_dialog()
-	dialog.dialog_text = text
-	dialog.popup_centered()
-
-
-func get_room_action_confirmation_dialog() -> ConfirmationDialog:
-	if room_action_confirmation_dialog == null:
-		room_action_confirmation_dialog = ConfirmationDialog.new()
-		room_action_confirmation_dialog.name = "RoomActionConfirmation"
-		room_action_confirmation_dialog.title = "Upraviť izbu"
-		room_action_confirmation_dialog.ok_button_text = "áno"
-		room_action_confirmation_dialog.cancel_button_text = "nie"
-		add_child(room_action_confirmation_dialog)
-		room_action_confirmation_dialog.confirmed.connect(Callable(self, "_on_room_action_confirmed"))
-	return room_action_confirmation_dialog
+	show_calendar_confirmation("Upraviť izbu", text, Callable(self, "_on_room_action_confirmed"), Callable(self, "reset_pending_room_action"))
 
 
 func _on_room_action_confirmed():
+	execute_room_action(pending_room_number, pending_room_action)
+
+
+func execute_room_action(room_number: int, action: String):
 	var finance = get_finance_manager()
-	if finance == null or pending_room_number <= 0:
+	if finance == null or room_number <= 0:
 		reset_pending_room_action()
 		return
 	var success = false
-	match pending_room_action:
+	match action:
 		"unlock":
 			if finance.has_method("buy_room_unlock"):
-				var room = get_room_by_number(pending_room_number)
-				success = bool(finance.buy_room_unlock(pending_room_number, str(room.get("bathroom", "shower")), bool(room.get("double_bed", false))))
+				var room = get_room_by_number(room_number)
+				success = bool(finance.buy_room_unlock(room_number, str(room.get("bathroom", "shower")), bool(room.get("double_bed", false))))
 		"level":
 			if finance.has_method("buy_room_level_upgrade"):
-				success = bool(finance.buy_room_level_upgrade(pending_room_number))
+				success = bool(finance.buy_room_level_upgrade(room_number))
 		"bathroom":
 			if finance.has_method("buy_bathroom_change"):
-				success = bool(finance.buy_bathroom_change(pending_room_number))
+				success = bool(finance.buy_bathroom_change(room_number))
 		"bed":
 			if finance.has_method("buy_bed_change"):
-				success = bool(finance.buy_bed_change(pending_room_number))
+				success = bool(finance.buy_bed_change(room_number))
 		"repair":
 			if finance.has_method("buy_room_repair"):
-				success = bool(finance.buy_room_repair(pending_room_number))
+				success = bool(finance.buy_room_repair(room_number))
 	if success:
-		hide_room_detail_popup()
+		if ["level", "bathroom", "bed"].has(action):
+			var popup_position = Vector2i(0, 0)
+			if room_detail_popup != null:
+				popup_position = Vector2i(room_detail_popup.position)
+			reopen_room_detail_popup(room_number, popup_position)
+		else:
+			hide_room_detail_popup()
 	else:
 		push_warning("Izbu sa nepodarilo upraviť.")
 	reset_pending_room_action()
@@ -524,7 +1135,7 @@ func _on_calendar_move_reservation_pressed(reservation_id: int, from_room: int):
 
 func start_move_mode(reservation_id: int, from_room: int):
 	var reservation = find_reservation_by_id(reservation_id)
-	if reservation.is_empty():
+	if reservation.is_empty() or not can_change_room_assignment(reservation):
 		return
 	moving_reservation_id = reservation_id
 	moving_from_room = from_room
@@ -538,32 +1149,23 @@ func cancel_move_mode():
 	moving_reservation_id = -1
 	moving_from_room = -1
 	pending_move_to_room = -1
+	hide_calendar_confirmation()
 	if ui != null and ui.calendar_body_grid != null:
 		ui.calendar_body_grid.queue_redraw()
 		create_hover_buttons()
+
+
+func _on_cancel_move_pressed():
+	cancel_move_mode()
 
 
 func _on_move_candidate_pressed(reservation_id: int, from_room: int, to_room: int):
 	pending_move_to_room = to_room
 	moving_reservation_id = reservation_id
 	moving_from_room = from_room
-	var dialog = get_move_confirmation_dialog()
 	var warning_text = get_move_room_warning_text(reservation_id, from_room, to_room)
-	dialog.dialog_text = warning_text if warning_text != "" else "naozaj chceš presunúť?"
-	dialog.popup_centered()
-
-
-func get_move_confirmation_dialog() -> ConfirmationDialog:
-	if move_confirmation_dialog == null:
-		move_confirmation_dialog = ConfirmationDialog.new()
-		move_confirmation_dialog.name = "MoveReservationConfirmation"
-		move_confirmation_dialog.title = "Presunúť rezerváciu"
-		move_confirmation_dialog.ok_button_text = "áno"
-		move_confirmation_dialog.cancel_button_text = "nie"
-		add_child(move_confirmation_dialog)
-		move_confirmation_dialog.confirmed.connect(Callable(self, "_on_move_reservation_confirmed"))
-		move_confirmation_dialog.canceled.connect(Callable(self, "_on_move_reservation_canceled"))
-	return move_confirmation_dialog
+	var text = warning_text if warning_text != "" else "Naozaj chceš presunúť?"
+	show_calendar_confirmation("Presunúť rezerváciu", text, Callable(self, "_on_move_reservation_confirmed"), Callable(self, "_on_move_reservation_canceled"))
 
 
 func _on_move_reservation_confirmed():
@@ -598,22 +1200,19 @@ func _on_calendar_reject_reservation_pressed(reservation_id: int):
 func show_reject_reservation_confirmation(reservation_id: int):
 	if reservation_id <= 0:
 		return
+	var reservation = find_reservation_by_id(reservation_id)
+	if reservation.is_empty() or not can_change_room_assignment(reservation):
+		return
 	pending_reject_reservation_id = reservation_id
-	var dialog = get_reject_confirmation_dialog()
-	dialog.dialog_text = "naozaj chceš odmietnuť túto rezerváciu?"
-	dialog.popup_centered()
-
-
-func get_reject_confirmation_dialog() -> ConfirmationDialog:
-	if reject_confirmation_dialog == null:
-		reject_confirmation_dialog = ConfirmationDialog.new()
-		reject_confirmation_dialog.name = "RejectReservationConfirmation"
-		reject_confirmation_dialog.title = "Odmietnuť rezerváciu"
-		reject_confirmation_dialog.ok_button_text = "áno"
-		reject_confirmation_dialog.cancel_button_text = "nie"
-		add_child(reject_confirmation_dialog)
-		reject_confirmation_dialog.confirmed.connect(Callable(self, "_on_reject_reservation_confirmed"))
-	return reject_confirmation_dialog
+	var warning = false
+	var text = "Naozaj chceš odmietnuť túto rezerváciu?"
+	if ui.assignment_manager != null and ui.assignment_manager.has_method("requires_confirmed_rejection_warning") and bool(ui.assignment_manager.requires_confirmed_rejection_warning(reservation_id)):
+		warning = true
+		if ui.assignment_manager.has_method("get_confirmed_rejection_warning_text"):
+			text = str(ui.assignment_manager.get_confirmed_rejection_warning_text(reservation_id))
+		else:
+			text = "Naozaj chceš odmietnuť túto potvrdenú rezerváciu?\nHostia môžu zanechať negatívne hodnotenie."
+	show_calendar_confirmation("Odmietnuť rezerváciu", text, Callable(self, "_on_reject_reservation_confirmed"), Callable(self, "_on_reject_reservation_canceled"), warning)
 
 
 func _on_reject_reservation_confirmed():
@@ -628,6 +1227,10 @@ func _on_reject_reservation_confirmed():
 		ui.request_refresh_all_views()
 	else:
 		push_warning(str(result.get("message", "Rezerváciu sa nepodarilo odmietnuť.")))
+	pending_reject_reservation_id = -1
+
+
+func _on_reject_reservation_canceled():
 	pending_reject_reservation_id = -1
 
 
@@ -713,7 +1316,34 @@ func draw_body(canvas: Control):
 	for row in range(ui.calendar_rooms.size() + 1):
 		var y = row * ui.ROOM_ROW_HEIGHT
 		canvas.draw_line(Vector2(0, y), Vector2(width, y), Color(0.35, 0.35, 0.35), 1.0)
+	draw_hotel_closures(canvas)
 	draw_reservations(canvas)
+
+
+func draw_hotel_closures(canvas: Control):
+	if ui.calendar_manager == null or not ui.calendar_manager.has_method("is_hotel_closed_day"):
+		return
+	for day in ui.calendar_days:
+		var timestamp = int(day.get("timestamp", 0))
+		if not bool(ui.calendar_manager.is_hotel_closed_day(timestamp)):
+			continue
+		for room in ui.calendar_rooms:
+			if is_room_locked(room) or is_room_closed(room):
+				continue
+			draw_hotel_closure(canvas, timestamp, int(room.get("number", 0)))
+
+
+func draw_hotel_closure(canvas: Control, timestamp: int, room_number: int):
+	var room_index = get_room_index(room_number)
+	var day_index = get_day_index(timestamp)
+	if room_index < 0 or day_index < 0:
+		return
+	var start_x = day_index * ui.DAY_WIDTH + ui.DAY_HALF_WIDTH
+	var end_x = start_x + ui.DAY_WIDTH
+	var y = room_index * ui.ROOM_ROW_HEIGHT + ui.RESERVATION_VERTICAL_PADDING
+	var rect = Rect2(start_x + 1, y, end_x - start_x - 2, ui.ROOM_ROW_HEIGHT - ui.RESERVATION_VERTICAL_PADDING * 2)
+	canvas.draw_rect(rect, Color(0.68, 0.46, 0.92), true)
+	canvas.draw_rect(rect, Color(0.24, 0.10, 0.36), false, 1.0)
 
 
 func draw_reservations(canvas: Control):
@@ -784,6 +1414,42 @@ func get_day_index(timestamp: int) -> int:
 	return -1
 
 
+func get_day_occupancy_slots(timestamp: int) -> Array:
+	return [
+		get_slot_key(timestamp, "doobeda"),
+		get_slot_key(timestamp, "poobede")
+	]
+
+
+func get_reservation_slots_for_calendar(reservation: Dictionary) -> Array:
+	var stay = reservation.get("stay", {})
+	var arrival = int(stay.get("arrival", 0))
+	var departure = int(stay.get("departure", 0))
+	var slots = []
+	var current = arrival
+	while current <= departure:
+		if current == arrival:
+			slots.append(get_slot_key(current, "poobede"))
+		elif current == departure:
+			slots.append(get_slot_key(current, "doobeda"))
+		else:
+			slots.append(get_slot_key(current, "doobeda"))
+			slots.append(get_slot_key(current, "poobede"))
+		current += 86400
+	return slots
+
+
+func get_slot_key(timestamp: int, slot: String) -> String:
+	return str(timestamp) + "_" + slot
+
+
+func slots_overlap(a: Array, b: Array) -> bool:
+	for slot in a:
+		if b.has(slot):
+			return true
+	return false
+
+
 func get_room_index(room_number: int) -> int:
 	if ui.calendar_manager != null and ui.calendar_manager.has_method("get_room_index"):
 		return int(ui.calendar_manager.get_room_index(room_number))
@@ -804,6 +1470,16 @@ func get_room_by_number(room_number: int) -> Dictionary:
 	return {}
 
 
+func get_all_calendar_rooms() -> Array:
+	if ui.rooms_manager != null and ui.rooms_manager.has_method("get_calendar_rooms"):
+		return ui.rooms_manager.get_calendar_rooms()
+	return ui.calendar_rooms.duplicate(true)
+
+
+func is_hotel_closed_day(timestamp: int) -> bool:
+	return ui.calendar_manager != null and ui.calendar_manager.has_method("is_hotel_closed_day") and bool(ui.calendar_manager.is_hotel_closed_day(timestamp))
+
+
 func is_room_locked(room: Dictionary) -> bool:
 	return not bool(room.get("unlocked", true))
 
@@ -814,25 +1490,25 @@ func get_finance_manager():
 	return null
 
 
-func get_room_upgrade_cost() -> float:
+func get_room_upgrade_cost(room_number: int = 0) -> float:
 	var finance = get_finance_manager()
 	if finance != null and finance.has_method("get_room_upgrade_cost"):
-		return float(finance.get_room_upgrade_cost())
-	return 1000.0
+		return float(finance.get_room_upgrade_cost(room_number))
+	return 0.0
 
 
 func get_room_unlock_cost(room_number: int = 0) -> float:
 	var finance = get_finance_manager()
 	if finance != null and finance.has_method("get_room_unlock_cost"):
 		return float(finance.get_room_unlock_cost(room_number))
-	return 1000.0
+	return 0.0
 
 
-func get_room_change_cost() -> float:
+func get_room_change_cost(room_number: int = 0, change_type: String = "bathroom") -> float:
 	var finance = get_finance_manager()
 	if finance != null and finance.has_method("get_room_change_cost"):
-		return float(finance.get_room_change_cost())
-	return 1000.0
+		return float(finance.get_room_change_cost(room_number, change_type))
+	return 0.0
 
 
 func get_room_repair_cost(room_number: int) -> float:
@@ -890,11 +1566,11 @@ func build_room_action_confirmation(room: Dictionary, action: String) -> String:
 		"unlock":
 			return "Odomknúť izbu %d za %s?" % [room_number, format_finance_money(get_room_unlock_cost(room_number))]
 		"level":
-			return "Naozaj chceš vylepšiť izbu %d na %s za %s?" % [room_number, get_next_room_level_label(room), format_finance_money(get_room_upgrade_cost())]
+			return "Naozaj chceš vylepšiť izbu %d na %s za %s?" % [room_number, get_next_room_level_label(room), format_finance_money(get_room_upgrade_cost(room_number))]
 		"bathroom":
-			return "Naozaj chceš zmeniť kúpeľňu izby %d na %s za %s?" % [room_number, get_opposite_bathroom_label(room), format_finance_money(get_room_change_cost())]
+			return "Naozaj chceš zmeniť kúpeľňu izby %d na %s za %s?" % [room_number, get_opposite_bathroom_label(room), format_finance_money(get_room_change_cost(room_number, "bathroom"))]
 		"bed":
-			return "Naozaj chceš zmeniť lôžko izby %d na %s za %s?" % [room_number, get_opposite_bed_label(room), format_finance_money(get_room_change_cost())]
+			return "Naozaj chceš zmeniť lôžko izby %d na %s za %s?" % [room_number, get_opposite_bed_label(room), format_finance_money(get_room_change_cost(room_number, "bed"))]
 		"repair":
 			return "Naozaj chceš opraviť izbu %d za %s?" % [room_number, format_finance_money(get_room_repair_cost(room_number))]
 	return "Naozaj chceš upraviť izbu %d?" % room_number
@@ -973,7 +1649,7 @@ func check_requirement_status(requirement: Dictionary, room: Dictionary, assigne
 	match requirement_id:
 		"adjacent_rooms":
 			fulfilled = are_rooms_adjacent(assigned_rooms)
-		"double_bed", "floor", "mountain_view", "bathroom":
+		"double_bed", "floor", "mountain_view", "bathroom", "specific_room":
 			fulfilled = is_requirement_fulfilled_by_any_room(requirement, assigned_rooms)
 		_:
 			return "nedá sa skontrolovať"
@@ -1066,6 +1742,12 @@ func is_rejected_reservation(reservation: Dictionary) -> bool:
 
 func is_assignment_complete(reservation: Dictionary) -> bool:
 	return ui.assignment_manager != null and ui.assignment_manager.has_method("is_assignment_complete") and bool(ui.assignment_manager.is_assignment_complete(reservation))
+
+
+func can_change_room_assignment(reservation: Dictionary) -> bool:
+	if ui.assignment_manager != null and ui.assignment_manager.has_method("can_change_room_assignment"):
+		return bool(ui.assignment_manager.can_change_room_assignment(reservation))
+	return int(reservation.get("stay", {}).get("arrival", 0)) > Datum.get_timestamp()
 
 
 func get_assigned_room_numbers(reservation: Dictionary) -> Array:

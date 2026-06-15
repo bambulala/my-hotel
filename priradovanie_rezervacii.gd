@@ -3,6 +3,10 @@ extends Node
 var reservation_source
 var rooms_manager
 
+const STATUS_REJECTED_TODAY = "rejected_today"
+const STATUS_CONFIRMED_REJECTION_PENDING = "confirmed_rejection_pending"
+const STATUS_CONFIRMED_REJECTED = "confirmed_rejected"
+
 
 func setup(source_node, rooms_node):
 	reservation_source = source_node
@@ -57,7 +61,7 @@ func auto_assign_reservations(source_node = null, employees_manager = null, forc
 
 
 func reject_reservation_from_auto_assignment(reservation: Dictionary):
-	reservation["status"] = "rejected_today"
+	reservation["status"] = STATUS_REJECTED_TODAY
 	reservation["assigned_rooms"] = []
 	update_reservation_accommodation_price(reservation)
 
@@ -69,7 +73,7 @@ func can_use_auto_assignment(employees_manager) -> bool:
 
 
 func should_skip_auto_assignment(reservation: Dictionary) -> bool:
-	if str(reservation.get("status", "")) == "rejected_today":
+	if is_rejected_reservation(reservation):
 		return true
 	if is_assignment_complete(reservation):
 		return true
@@ -100,6 +104,8 @@ func pick_auto_assignment_room(reservation: Dictionary) -> int:
 
 
 func can_change_room_assignment(reservation: Dictionary) -> bool:
+	if str(reservation.get("status", "")) == STATUS_CONFIRMED_REJECTED:
+		return false
 	var arrival = int(reservation.get("stay", {}).get("arrival", 0))
 	if arrival <= 0:
 		return false
@@ -157,7 +163,12 @@ func apply_room_choice(reservation_id: int, action: String, room_number: int) ->
 		return {"ok": false, "reservation": reservation, "message": "Rezerváciu už nie je možné meniť."}
 
 	if action == "reject":
-		reservation["status"] = "rejected_today"
+		if requires_confirmed_rejection_warning(reservation_id):
+			reservation["status"] = STATUS_CONFIRMED_REJECTION_PENDING
+			reservation["confirmed_rejection_requested_on"] = Datum.get_timestamp()
+			reservation["assigned_rooms"] = []
+			return {"ok": true, "reservation": reservation, "message": "potvrdená rezervácia " + str(reservation_id) + " čaká na definitívne odmietnutie"}
+		reservation["status"] = STATUS_REJECTED_TODAY
 		reservation["assigned_rooms"] = []
 		update_reservation_accommodation_price(reservation)
 		return {"ok": true, "reservation": reservation, "message": "rezervácia " + str(reservation_id) + " odmietnutá"}
@@ -294,14 +305,102 @@ func replace_assigned_room(assigned_rooms: Array, from_room: int, to_room: int) 
 
 
 func update_reservation_accommodation_price(reservation: Dictionary):
+	if is_accommodation_price_locked(reservation):
+		update_reservation_total_price(reservation)
+		return
 	var assigned_rooms = get_assigned_room_numbers(reservation)
 	var nightly_price = calculate_assigned_accommodation_nightly_price(reservation, assigned_rooms)
 	var nights = int(reservation.get("stay", {}).get("nights", 0))
 	var prices = reservation.get("prices", {})
 	prices["accommodation_per_night"] = round_money(nightly_price)
 	prices["accommodation"] = round_money(nightly_price * nights)
+	reservation["prices"] = prices
+	update_reservation_total_price(reservation)
+
+
+func update_reservation_accommodation_price_for_lock(reservation: Dictionary):
+	var prices = reservation.get("prices", {})
+	prices["accommodation_locked"] = false
+	reservation["prices"] = prices
+	update_reservation_accommodation_price(reservation)
+
+
+func update_reservation_total_price(reservation: Dictionary):
+	var prices = reservation.get("prices", {})
 	prices["total"] = round_money(float(prices.get("breakfast", 0.0)) + float(prices.get("dinner", 0.0)) + float(prices.get("accommodation", 0.0)) + float(prices.get("extras", 0.0)))
 	reservation["prices"] = prices
+
+
+func is_accommodation_price_locked(reservation: Dictionary) -> bool:
+	return bool(reservation.get("prices", {}).get("accommodation_locked", false))
+
+
+func is_confirmed_reservation(reservation: Dictionary) -> bool:
+	if reservation_source != null and reservation_source.has_method("is_today_new_reservation"):
+		if bool(reservation_source.is_today_new_reservation(reservation)):
+			return false
+	return is_accommodation_price_locked(reservation)
+
+
+func requires_confirmed_rejection_warning(reservation_id: int) -> bool:
+	var reservation = find_reservation_by_id(reservation_id)
+	if reservation.is_empty():
+		return false
+	return is_confirmed_reservation(reservation) and not is_rejected_reservation(reservation)
+
+
+func get_confirmed_rejection_warning_text(reservation_id: int) -> String:
+	var reservation = find_reservation_by_id(reservation_id)
+	if reservation.is_empty():
+		return "Naozaj chceš odmietnuť túto rezerváciu?"
+	var guest = reservation.get("guest", {})
+	var guest_name = (str(guest.get("first_name", "")) + " " + str(guest.get("last_name", ""))).strip_edges()
+	if guest_name.is_empty():
+		guest_name = "#" + str(reservation_id)
+	return "Naozaj chceš odmietnuť potvrdenú rezerváciu " + guest_name + "?\nHostia môžu zanechať negatívne hodnotenie."
+
+
+func refresh_today_new_reservation_prices(source_node = null) -> int:
+	if source_node != null:
+		reservation_source = source_node
+	if reservation_source == null or not ("today_new_reservations" in reservation_source):
+		return 0
+	var refreshed_count = 0
+	for reservation in reservation_source.today_new_reservations:
+		if is_rejected_reservation(reservation):
+			continue
+		if not is_assignment_complete(reservation):
+			continue
+		if is_accommodation_price_locked(reservation):
+			continue
+		update_reservation_accommodation_price(reservation)
+		refreshed_count += 1
+	return refreshed_count
+
+
+func seal_today_new_reservation_prices(source_node = null) -> int:
+	if source_node != null:
+		reservation_source = source_node
+	if reservation_source == null or not ("today_new_reservations" in reservation_source):
+		return 0
+	var sealed_count = 0
+	for reservation in reservation_source.today_new_reservations:
+		if is_rejected_reservation(reservation):
+			continue
+		if not is_assignment_complete(reservation):
+			continue
+		if is_accommodation_price_locked(reservation):
+			continue
+		update_reservation_accommodation_price_for_lock(reservation)
+		var prices = reservation.get("prices", {})
+		prices["accommodation_locked"] = true
+		prices["accommodation_locked_on"] = Datum.get_timestamp()
+		prices["accommodation_locked_rooms"] = get_assigned_room_numbers(reservation)
+		reservation["prices"] = prices
+		sealed_count += 1
+	if sealed_count > 0:
+		print("priraďovanie rezervácií debug: zapečatené ceny ubytovania: ", sealed_count)
+	return sealed_count
 
 
 func calculate_assigned_accommodation_nightly_price(reservation: Dictionary, room_numbers: Array) -> float:
@@ -361,7 +460,7 @@ func should_show_room_for_remaining_guests(room: Dictionary, remaining_guests: i
 
 
 func get_room_choice_state_for_current_step(reservation: Dictionary, room: Dictionary, candidate_rooms: Array) -> String:
-	if int(reservation.get("stay", {}).get("guest_count", 1)) == 1 and int(room.get("capacity", 2)) > 1:
+	if should_block_single_guest_larger_room(reservation, room):
 		return "invalid"
 	if get_rooms_capacity(candidate_rooms) < int(reservation.get("stay", {}).get("guest_count", 1)):
 		return "valid"
@@ -377,7 +476,7 @@ func get_room_choice_state_for_current_step(reservation: Dictionary, room: Dicti
 func get_room_choice_state_for_full_assignment(reservation: Dictionary, room: Dictionary, candidate_rooms: Array) -> String:
 	if get_rooms_capacity(candidate_rooms) < int(reservation.get("stay", {}).get("guest_count", 1)):
 		return "invalid"
-	if int(reservation.get("stay", {}).get("guest_count", 1)) == 1 and int(room.get("capacity", 2)) > 1:
+	if should_block_single_guest_larger_room(reservation, room):
 		return "invalid"
 	if not has_specific_room_type_request(reservation):
 		return "valid" if do_rooms_fulfill_requirements(reservation, candidate_rooms) else "invalid"
@@ -386,6 +485,38 @@ func get_room_choice_state_for_full_assignment(reservation: Dictionary, room: Di
 	if room_type_request_fulfilled(reservation, candidate_rooms):
 		return "substitute" if do_selected_rooms_fulfill_regular_requirements(reservation, candidate_rooms) else "invalid"
 	return "invalid"
+
+
+func should_block_single_guest_larger_room(reservation: Dictionary, room: Dictionary) -> bool:
+	if int(reservation.get("stay", {}).get("guest_count", 1)) != 1:
+		return false
+	if int(room.get("capacity", 2)) <= 1:
+		return false
+	if room_matches_specific_request(reservation, room):
+		return false
+	if not reservation.get("requirements", []).is_empty() and room_fulfills_regular_requirements(reservation, room):
+		return false
+	return true
+
+
+func room_matches_specific_request(reservation: Dictionary, room: Dictionary) -> bool:
+	if not has_specific_room_type_request(reservation):
+		return false
+	var request_kind = str(reservation.get("room_request", {}).get("request_kind", "type"))
+	for request in reservation.get("room_request", {}).get("rooms", []):
+		if does_room_match_room_request(room, request, request_kind):
+			return true
+	return false
+
+
+func room_fulfills_regular_requirements(reservation: Dictionary, room: Dictionary) -> bool:
+	var room_number = int(room.get("number", 0))
+	for requirement in reservation.get("requirements", []):
+		if str(requirement.get("id", "")) == "adjacent_rooms":
+			continue
+		if not is_requirement_fulfilled(requirement, room, [room_number]):
+			return false
+	return true
 
 
 func get_remaining_guest_count(reservation: Dictionary) -> int:
@@ -503,19 +634,6 @@ func room_type_request_fulfilled(reservation: Dictionary, room_numbers: Array) -
 		return true
 	if room_type_request_exactly_fulfilled(reservation, room_numbers):
 		return true
-	var request_price = get_room_request_price_cap(reservation)
-	if allows_partial_room_type_request(reservation):
-		return partial_room_type_substitute_fulfilled(room_numbers, request_price)
-	return request_price > 0.0 and get_rooms_nightly_price(room_numbers) >= request_price
-
-
-func partial_room_type_substitute_fulfilled(room_numbers: Array, request_price: float) -> bool:
-	if request_price <= 0.0:
-		return false
-	for room_number in room_numbers:
-		var room = get_room_by_number(int(room_number))
-		if float(room.get("base_price_per_night", room.get("price_per_night", 0.0))) >= request_price:
-			return true
 	return false
 
 
@@ -599,6 +717,8 @@ func is_requirement_fulfilled(requirement: Dictionary, room: Dictionary, assigne
 			return are_rooms_adjacent(assigned_rooms)
 		"bathroom":
 			return str(room.get("bathroom", "")) == str(requirement.get("value", ""))
+		"specific_room":
+			return int(room.get("number", 0)) == int(requirement.get("value", -1))
 		_:
 			return false
 
@@ -691,7 +811,8 @@ func find_reservation_by_id(reservation_id: int) -> Dictionary:
 
 
 func is_rejected_reservation(reservation: Dictionary) -> bool:
-	return str(reservation.get("status", "")) == "rejected_today"
+	var status = str(reservation.get("status", ""))
+	return status == STATUS_REJECTED_TODAY or status == STATUS_CONFIRMED_REJECTION_PENDING or status == STATUS_CONFIRMED_REJECTED
 
 
 func join_room_numbers(room_numbers: Array) -> String:

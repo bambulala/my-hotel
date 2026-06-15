@@ -1,6 +1,7 @@
 extends Node
 
 const SYSTEM_ID = "Extras"
+const RECEPTION_SECTION = "Recepcia"
 const RESTAURANT_SECTION = "Reštaurácia a bar"
 const BAR_POSITION = "barman"
 const DEFAULT_BAR_GUESTS_PER_HOUR = 4.0
@@ -26,6 +27,7 @@ var reservations = []
 var enabled_extras = {}
 var reservation_extras = {}
 var external_revenue_by_day = {}
+var processed_reception_retail_days = {}
 var processed_bar_days = {}
 var processed_massage_days = {}
 var bar_guests_per_hour = DEFAULT_BAR_GUESTS_PER_HOUR
@@ -47,6 +49,18 @@ func setup(owner, employee_manager):
 
 func get_system_id() -> String:
 	return SYSTEM_ID
+
+
+func is_department_unlocked(section: String) -> bool:
+	if oddelenia != null and oddelenia.has_method("is_department_unlocked"):
+		return bool(oddelenia.is_department_unlocked(section))
+	return false
+
+
+func is_department_active_on_date(section: String, timestamp: int) -> bool:
+	if oddelenia != null and oddelenia.has_method("is_department_active_on_date"):
+		return bool(oddelenia.is_department_active_on_date(section, timestamp))
+	return is_department_unlocked(section)
 
 
 func set_reservations(source_reservations: Array):
@@ -123,16 +137,87 @@ func get_external_revenue_items_for_date(timestamp: int) -> Array:
 
 
 func process_daily_extras(timestamp: int) -> Dictionary:
-	var bar = process_bar_for_hotel_guests(timestamp)
-	var massage = process_massages_for_hotel_guests(timestamp)
+	var retail = process_reception_retail_for_hotel_guests(timestamp) if is_department_active_on_date(RECEPTION_SECTION, timestamp) else get_empty_daily_summary()
+	var bar = process_bar_for_hotel_guests(timestamp) if is_department_active_on_date(RESTAURANT_SECTION, timestamp) else get_empty_daily_summary()
+	var massage = process_massages_for_hotel_guests(timestamp) if is_department_active_on_date(WELLNESS_SECTION, timestamp) else get_empty_daily_summary()
 	return {
+		"reception_retail": retail,
 		"bar": bar,
 		"massage": massage,
-		"hotel_extra_revenue": round_money(float(bar.get("revenue", 0.0)) + float(massage.get("revenue", 0.0))),
+		"hotel_extra_revenue": round_money(float(retail.get("revenue", 0.0)) + float(bar.get("revenue", 0.0)) + float(massage.get("revenue", 0.0))),
 		"external_revenue": get_external_revenue_for_date(timestamp),
 		"profit_multiplier": float(bar.get("profit_multiplier", 1.0)),
-		"newly_processed": bool(bar.get("newly_processed", false)) or bool(massage.get("newly_processed", false))
+		"newly_processed": bool(retail.get("newly_processed", false)) or bool(bar.get("newly_processed", false)) or bool(massage.get("newly_processed", false))
 	}
+
+
+func get_empty_daily_summary() -> Dictionary:
+	return {
+		"revenue": 0.0,
+		"external_revenue": 0.0,
+		"profit_multiplier": 1.0,
+		"newly_processed": false
+	}
+
+
+func process_reception_retail_for_hotel_guests(timestamp: int) -> Dictionary:
+	var day_key = get_day_key(timestamp)
+	if processed_reception_retail_days.has(day_key):
+		var stored = processed_reception_retail_days[day_key].duplicate(true)
+		stored["newly_processed"] = false
+		return stored
+	var retail_extras = get_reception_retail_extras()
+	if retail_extras.is_empty():
+		var empty = get_empty_daily_summary()
+		processed_reception_retail_days[day_key] = empty
+		return empty.duplicate(true)
+	var revenue = 0.0
+	var purchases = 0
+	var eligible_guests = 0
+	var profit_multiplier = get_operations_profit_multiplier(timestamp)
+	for reservation in reservations:
+		if not is_active_hotel_reservation(reservation, timestamp):
+			continue
+		var guests = int(reservation.get("stay", {}).get("guest_count", 0))
+		eligible_guests += guests
+		var reservation_revenue = 0.0
+		for _i in range(max(guests, 0)):
+			for retail_extra in retail_extras:
+				if randf() > clamp(float(retail_extra.get("chance", 0.0)), 0.0, 1.0):
+					continue
+				purchases += 1
+				reservation_revenue += roll_reception_retail_price(retail_extra)
+		var amount = round_money(reservation_revenue * profit_multiplier)
+		if amount > 0.0:
+			add_reservation_extra_to_reservation(reservation, "reception_retail", amount, "recepčný predaj")
+			revenue += amount
+	var summary = {
+		"eligible_guests": eligible_guests,
+		"purchases": purchases,
+		"revenue": round_money(revenue),
+		"profit_multiplier": profit_multiplier,
+		"newly_processed": true
+	}
+	processed_reception_retail_days[day_key] = summary.duplicate(true)
+	print("extras debug: recepčný predaj ", day_key, " nákupy ", purchases, "/", eligible_guests, ", tržba ", round_money(revenue))
+	return summary
+
+
+func get_reception_retail_extras() -> Array:
+	var result = []
+	for extra_id in enabled_extras.keys():
+		var data = enabled_extras[extra_id]
+		if data is Dictionary and str(data.get("category", "")) == "reception_retail":
+			result.append(data.duplicate(true))
+	return result
+
+
+func roll_reception_retail_price(retail_extra: Dictionary) -> float:
+	var safe_step = max(float(retail_extra.get("price_step", 0.10)), 0.01)
+	var safe_min = min(float(retail_extra.get("min_price", 0.0)), float(retail_extra.get("max_price", 0.0)))
+	var safe_max = max(float(retail_extra.get("min_price", 0.0)), float(retail_extra.get("max_price", 0.0)))
+	var steps = int(round((safe_max - safe_min) / safe_step))
+	return round_money(safe_min + float(randi_range(0, max(steps, 0))) * safe_step)
 
 
 func process_bar_for_hotel_guests(timestamp: int) -> Dictionary:
@@ -363,6 +448,8 @@ func get_scheduled_barman_hours(timestamp: int) -> float:
 func apply_upgrade_effect(effect: Dictionary):
 	var effect_type = str(effect.get("type", ""))
 	match effect_type:
+		"unlock_reception_retail_extra":
+			unlock_reception_retail_extra(effect)
 		"unlock_extra":
 			unlock_extra(str(effect.get("extra_id", "")), effect)
 			if str(effect.get("extra_id", "")) == "massage_room":
@@ -405,6 +492,15 @@ func apply_upgrade_effect(effect: Dictionary):
 			set_massage_price(60.0, float(effect.get("value", 6.0)))
 		_:
 			print("extras debug: efekt vylepšenia pripravený: ", effect)
+
+
+func unlock_reception_retail_extra(effect: Dictionary):
+	var extra_id = str(effect.get("extra_id", ""))
+	if extra_id == "":
+		return
+	var data = effect.duplicate(true)
+	data["category"] = "reception_retail"
+	unlock_extra(extra_id, data)
 
 
 func set_massage_price(minutes: float, price: float):

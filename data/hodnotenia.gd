@@ -88,7 +88,7 @@ func get_review_group_name(has_requirements: bool, requirements_fulfilled: bool)
 
 func generate_guest_review_rating(has_requirements: bool, requirements_fulfilled: bool, extra_rating_bonus = 0.0) -> float:
 	if has_requirements and not requirements_fulfilled:
-		return get_fixed_review_rating("unfulfilled_requirements", 1.0, float(extra_rating_bonus))
+		return get_fixed_review_rating("unfulfilled_requirements", 1.0, 0.0, false)
 	var group_key = "fulfilled_requirements" if has_requirements else "no_requirements"
 	var group = get_review_group_settings(group_key)
 	var options = group.get("ratings", [])
@@ -113,9 +113,11 @@ func get_review_group_settings(group_key: String) -> Dictionary:
 	return {}
 
 
-func get_fixed_review_rating(group_key: String, fallback: float, extra_rating_bonus = 0.0) -> float:
+func get_fixed_review_rating(group_key: String, fallback: float, extra_rating_bonus = 0.0, apply_upgrade_shift = true) -> float:
 	var group = get_review_group_settings(group_key)
-	return round_rating_to_half(clamp(float(group.get("fixed_rating", fallback)) + review_rating_shift + float(extra_rating_bonus), 1.0, 5.0))
+	var shift = review_rating_shift if bool(apply_upgrade_shift) else 0.0
+	var bonus = float(extra_rating_bonus) if bool(apply_upgrade_shift) else 0.0
+	return round_rating_to_half(clamp(float(group.get("fixed_rating", fallback)) + shift + bonus, 1.0, 5.0))
 
 
 func build_gaussian_weights(options: Array, center: float, sigma: float) -> Array:

@@ -10,12 +10,94 @@ const WORKLOAD_POSITIONS = ["vedúci recepcie", "denný recepčný", "denná rec
 const DAY_RECEPTIONIST_POSITIONS = ["denný recepčný", "denná recepčná"]
 const NIGHT_RECEPTIONIST_POSITIONS = ["nočný recepčný", "nočná recepčná"]
 const BRIGADIER_POSITIONS = ["brigádnik recepcia"]
+const RECEPTION_RETAIL_UPGRADES = [
+	{
+		"id": "counter_hygiene",
+		"title": "Pultový predaj - základná hygiena",
+		"price": 100.0,
+		"unlocks": "souvenir_shelf",
+		"effects": [
+			{
+				"target": "extras",
+				"type": "unlock_reception_retail_extra",
+				"extra_id": "counter_hygiene",
+				"label": "hygiena",
+				"chance": 0.05,
+				"min_price": 0.20,
+				"max_price": 1.50,
+				"price_step": 0.10
+			}
+		],
+		"description": "Odomkne predaj základnej hygieny na recepcii. Každý ubytovaný hosť má denne 5 % šancu na nákup v hodnote 0.20-1.50 €. Odomkne policu so suvenírmi."
+	},
+	{
+		"id": "souvenir_shelf",
+		"title": "Polica so suvenírmi a magnetkami",
+		"price": 200.0,
+		"requires": "counter_hygiene",
+		"unlocks": "reception_fridge",
+		"effects": [
+			{
+				"target": "extras",
+				"type": "unlock_reception_retail_extra",
+				"extra_id": "souvenir_shelf",
+				"label": "suveníry",
+				"chance": 0.075,
+				"min_price": 0.50,
+				"max_price": 2.50,
+				"price_step": 0.10
+			}
+		],
+		"description": "Odomkne predaj suvenírov a magnetiek. Každý ubytovaný hosť má denne 7.5 % šancu na nákup v hodnote 0.50-2.50 €. Odomkne chladničku s nápojmi."
+	},
+	{
+		"id": "reception_fridge",
+		"title": "Chladnička s nápojmi a občerstvením",
+		"price": 400.0,
+		"requires": "souvenir_shelf",
+		"unlocks": "luxury_goods",
+		"effects": [
+			{
+				"target": "extras",
+				"type": "unlock_reception_retail_extra",
+				"extra_id": "reception_fridge",
+				"label": "nápoje a občerstvenie",
+				"chance": 0.10,
+				"min_price": 1.00,
+				"max_price": 5.00,
+				"price_step": 0.10
+			}
+		],
+		"description": "Odomkne predaj nápojov a občerstvenia na recepcii. Každý ubytovaný hosť má denne 10 % šancu na nákup v hodnote 1.00-5.00 €. Odomkne luxusný tovar."
+	},
+	{
+		"id": "luxury_goods",
+		"title": "Luxusný tovar",
+		"price": 5000.0,
+		"requires": "reception_fridge",
+		"effects": [
+			{
+				"target": "extras",
+				"type": "unlock_reception_retail_extra",
+				"extra_id": "luxury_goods",
+				"label": "luxusný tovar",
+				"chance": 0.125,
+				"min_price": 1.00,
+				"max_price": 30.00,
+				"price_step": 0.10
+			}
+		],
+		"description": "Odomkne predaj luxusného tovaru na recepcii. Každý ubytovaný hosť má denne 12.5 % šancu na nákup v hodnote 1.00-30.00 €."
+	}
+]
 
 var oddelenia = null
 var zamestnanci = null
 var reservations = []
 var reservation_admin_minutes = DEFAULT_RESERVATION_ADMIN_MINUTES
 var check_person_minutes = DEFAULT_CHECK_PERSON_MINUTES
+var night_shift_unlocked = false
+var purchased_upgrades = []
 
 
 func setup(owner, employee_manager):
@@ -25,6 +107,76 @@ func setup(owner, employee_manager):
 
 func get_section_id() -> String:
 	return SECTION_ID
+
+
+func get_upgrade_options() -> Array:
+	var options = []
+	for upgrade in RECEPTION_RETAIL_UPGRADES:
+		var upgrade_id = str(upgrade.get("id", ""))
+		if purchased_upgrades.has(upgrade_id):
+			continue
+		var required_id = str(upgrade.get("requires", ""))
+		if required_id != "" and not purchased_upgrades.has(required_id):
+			continue
+		var option = upgrade.duplicate(true)
+		option["price"] = get_upgrade_cost(upgrade)
+		option["type"] = "reception_upgrade"
+		options.append(option)
+		break
+	return options
+
+
+func buy_upgrade(upgrade_id: String, finance_manager) -> Dictionary:
+	var upgrade = get_upgrade_definition(upgrade_id)
+	if upgrade.is_empty():
+		return {"ok": false, "message": "Vylepšenie recepcie sa nenašlo."}
+	if purchased_upgrades.has(upgrade_id):
+		return {"ok": false, "message": "Vylepšenie už je zakúpené."}
+	var required_id = str(upgrade.get("requires", ""))
+	if required_id != "" and not purchased_upgrades.has(required_id):
+		return {"ok": false, "message": "Najprv treba zakúpiť predchádzajúce vylepšenie vetvy."}
+	if finance_manager == null or not finance_manager.has_method("pay_investment"):
+		return {"ok": false, "message": "Financie nie sú dostupné."}
+	var price = get_upgrade_cost(upgrade)
+	if not bool(finance_manager.pay_investment(price)):
+		return {"ok": false, "message": "Nedostatok peňazí."}
+	purchased_upgrades.append(upgrade_id)
+	apply_reception_upgrade_effects(upgrade)
+	print("oddelenia recepcia debug: zakúpené vylepšenie ", upgrade_id, ", cena ", price)
+	return {"ok": true, "message": ""}
+
+
+func get_upgrade_definition(upgrade_id: String) -> Dictionary:
+	for upgrade in RECEPTION_RETAIL_UPGRADES:
+		if str(upgrade.get("id", "")) == upgrade_id:
+			return upgrade.duplicate(true)
+	return {}
+
+
+func get_upgrade_cost(upgrade: Dictionary) -> float:
+	return round_money(float(upgrade.get("price", 0.0)) * get_general_price_multiplier())
+
+
+func apply_reception_upgrade_effects(upgrade: Dictionary):
+	var effects = upgrade.get("effects", [])
+	if not (effects is Array):
+		return
+	for effect in effects:
+		if not (effect is Dictionary):
+			continue
+		if oddelenia != null and oddelenia.has_method("apply_upgrade_effect"):
+			oddelenia.apply_upgrade_effect(effect)
+
+
+func get_general_price_multiplier() -> float:
+	var economy = get_node_or_null("/root/HotelManagement/Ekonomika")
+	if economy != null and economy.has_method("get_general_price_multiplier"):
+		return float(economy.get_general_price_multiplier())
+	return 1.0
+
+
+func round_money(value: float) -> float:
+	return round(value * 100.0) / 100.0
 
 
 func set_reservations(source_reservations: Array):
@@ -102,13 +254,14 @@ func get_workload_status(timestamp: int) -> Dictionary:
 func get_half_day_workload_status(timestamp: int, slot: String) -> Dictionary:
 	var flow = get_reception_flow_row(timestamp)
 	var guest_count = int(flow.get(slot, 0))
-	var reservation_hours = get_daily_reservation_admin_hours()
+	var require_admin_work = is_night_shift_unlocked() or guest_count > 0
+	var reservation_hours = get_daily_reservation_admin_hours() * 0.5 if require_admin_work else 0.0
 	var guest_hours = float(guest_count) * (check_person_minutes / 60.0)
 	var needed = reservation_hours + guest_hours
 	var scheduled = get_scheduled_hours_for_positions(timestamp, slot, WORKLOAD_POSITIONS)
 	var day_receptionist_hours = get_day_reception_coverage_hours(timestamp, slot)
 	var workload_remaining = max(needed - scheduled, 0.0)
-	var mandatory_remaining = max(REQUIRED_DAY_RECEPTIONIST_HOURS_PER_HALF - day_receptionist_hours, 0.0)
+	var mandatory_remaining = max(REQUIRED_DAY_RECEPTIONIST_HOURS_PER_HALF - day_receptionist_hours, 0.0) if is_night_shift_unlocked() else 0.0
 	var remaining = max(workload_remaining, mandatory_remaining)
 	var covered = remaining <= 0.001
 	var slot_name = "doobeda" if slot == "am" else "poobede"
@@ -133,7 +286,7 @@ func get_half_day_workload_status(timestamp: int, slot: String) -> Dictionary:
 
 
 func get_night_workload_status(timestamp: int) -> Dictionary:
-	if not has_night_receptionist_employee(timestamp):
+	if not is_night_shift_unlocked():
 		return {
 			"text": "",
 			"remaining": 0.0,
@@ -201,26 +354,24 @@ func get_active_employees_for_positions(positions: Array, timestamp: int) -> Arr
 	return result
 
 
-func has_night_receptionist_employee(timestamp: int) -> bool:
-	if zamestnanci == null:
-		return false
-	for employee in zamestnanci.get_employees(SECTION_ID):
-		var employee_id = str(employee.get("id", ""))
-		if zamestnanci.has_method("is_employee_active_on_date") and not bool(zamestnanci.is_employee_active_on_date(SECTION_ID, employee_id, timestamp)):
-			continue
-		if NIGHT_RECEPTIONIST_POSITIONS.has(str(employee.get("position", ""))):
-			return true
+func is_night_shift_unlocked() -> bool:
+	if night_shift_unlocked:
+		return true
+	if zamestnanci != null and zamestnanci.has_method("is_position_unlocked"):
+		for position in NIGHT_RECEPTIONIST_POSITIONS:
+			if bool(zamestnanci.is_position_unlocked(SECTION_ID, position)):
+				return true
 	return false
 
 
 func is_night_coverage_satisfied(timestamp: int) -> bool:
-	if not has_night_receptionist_employee(timestamp):
+	if not is_night_shift_unlocked():
 		return true
 	return bool(get_night_workload_status(timestamp).get("covered", true))
 
 
 func has_receptionist_on_duty(timestamp: int) -> bool:
-	return get_scheduled_hours_for_positions(timestamp, "am", WORKLOAD_POSITIONS) > 0.0 or get_scheduled_hours_for_positions(timestamp, "pm", WORKLOAD_POSITIONS) > 0.0
+	return get_scheduled_hours_for_positions(timestamp, "am", WORKLOAD_POSITIONS) > 0.0 or get_scheduled_hours_for_positions(timestamp, "pm", WORKLOAD_POSITIONS) > 0.0 or get_night_reception_coverage_hours(timestamp) > 0.0
 
 
 func get_daily_reservation_admin_hours() -> float:
@@ -256,6 +407,10 @@ func apply_upgrade_effect(effect: Dictionary):
 			check_person_minutes = max(check_person_minutes + value, 0.0)
 		"check_person_minutes_multiplier":
 			check_person_minutes = max(check_person_minutes * value, 0.0)
+		"unlock_night_shift":
+			night_shift_unlocked = true
+		"lock_night_shift":
+			night_shift_unlocked = false
 		_:
 			print("oddelenia recepcia debug: efekt vylepšenia pripravený: ", effect)
 	return

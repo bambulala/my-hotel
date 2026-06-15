@@ -1,9 +1,21 @@
-﻿{
+{
  "weekend_bonus": 0.5,
  "holiday_bonus": 0.7,
+ "stay_profiles": {
+  "weekend_chance": 0.45,
+  "holiday_chance": 0.15,
+  "holiday_base_weight": 8.0,
+  "holiday_weekend_link_weight": 4.0,
+  "holiday_chain_weight": 3.0,
+  "weekend_stays": [
+   { "arrival_weekday": 5, "nights": 2, "chance": 0.60 },
+   { "arrival_weekday": 5, "nights": 1, "chance": 0.20 },
+   { "arrival_weekday": 6, "nights": 1, "chance": 0.20 }
+  ]
+ },
  "daily_reservations": {
-  "min": 8,
-  "max": 15,
-  "final_percent": 0.1
+  "min": 5,
+  "max": 10,
+  "final_percent": 0.05
  }
 }

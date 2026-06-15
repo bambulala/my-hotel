@@ -2,10 +2,23 @@ extends Node
 
 signal rooms_changed
 
-const ROOM_UNLOCK_COST = 1000.0
-const FLOOR_UNLOCK_COST = 0.0
-const ROOM_UPGRADE_COST = 1000.0
-const ROOM_CHANGE_COST = 1000.0
+const ROOM_UNLOCK_BASE_COSTS = {
+	"single": 1500.0,
+	"double": 2000.0,
+	"triple": 2500.0,
+	"suite": 3000.0,
+	"apartment": 4500.0
+}
+const FLOOR_UNLOCK_BASE_COST = 250000.0
+const STANDARD_LEVEL_UPGRADE_RATE = 0.10
+const SUPERIOR_UNLOCK_MULTIPLIER = 3.0
+const SUPERIOR_LEVEL_UPGRADE_RATE = 0.15
+const DELUXE_UNLOCK_MULTIPLIER = 4.0
+const DELUXE_LEVEL_UPGRADE_RATE = 0.20
+const ROOM_LEVEL_UPGRADE_GROWTH = 1.20
+const BATHROOM_CHANGE_BASE_COST = 800.0
+const BED_CHANGE_BASE_COST = 500.0
+const ROOM_CHANGE_LEVEL_GROWTH = 1.05
 const MAX_FLOORS = 13
 const TECHNICAL_MAX_CONDITION = 100.0
 const TECHNICAL_WARNING_THRESHOLD = 10.0
@@ -257,12 +270,14 @@ func get_room_price_steps_count() -> int:
 	return PRICE_MULTIPLIERS.size()
 
 
-func get_room_unlock_cost(room_number: int = 0) -> float:
-	return ROOM_UNLOCK_COST + get_new_floor_unlock_cost(room_number)
+func get_room_unlock_cost(room_number: int = 0, year: int = -1) -> float:
+	var room = get_room_by_number(room_number)
+	var room_type = str(room.get("type", "double")) if not room.is_empty() else "double"
+	return round_money((get_room_type_unlock_base_cost(room_type) + get_new_floor_unlock_cost(room_number, year)) * get_room_cost_yearly_factor(year))
 
 
-func get_new_floor_unlock_cost(room_number: int) -> float:
-	return FLOOR_UNLOCK_COST if is_new_floor_unlock_room(room_number) else 0.0
+func get_new_floor_unlock_cost(room_number: int, _year: int = -1) -> float:
+	return FLOOR_UNLOCK_BASE_COST if is_new_floor_unlock_room(room_number) else 0.0
 
 
 func is_new_floor_unlock_room(room_number: int) -> bool:
@@ -277,12 +292,72 @@ func is_new_floor_unlock_room(room_number: int) -> bool:
 	return true
 
 
-func get_room_upgrade_cost() -> float:
-	return ROOM_UPGRADE_COST
+func get_room_upgrade_cost(room_number: int = 0, year: int = -1) -> float:
+	var room = get_room_by_number(room_number)
+	if room.is_empty():
+		return 0.0
+	var base_unlock_cost = get_room_type_unlock_base_cost(str(room.get("type", "double")))
+	var category = str(room.get("category", "standard"))
+	var level = int(clamp(int(room.get("level", 1)), 1, 5))
+	var cost = 0.0
+	match category:
+		"standard":
+			if level < 5:
+				cost = base_unlock_cost * STANDARD_LEVEL_UPGRADE_RATE * pow(ROOM_LEVEL_UPGRADE_GROWTH, level - 1)
+			else:
+				cost = base_unlock_cost * SUPERIOR_UNLOCK_MULTIPLIER
+		"superior":
+			var superior_unlock_cost = base_unlock_cost * SUPERIOR_UNLOCK_MULTIPLIER
+			if level < 5:
+				cost = superior_unlock_cost * SUPERIOR_LEVEL_UPGRADE_RATE * pow(ROOM_LEVEL_UPGRADE_GROWTH, level - 1)
+			else:
+				cost = superior_unlock_cost * DELUXE_UNLOCK_MULTIPLIER
+		"deluxe":
+			if level < 5:
+				var deluxe_unlock_cost = base_unlock_cost * SUPERIOR_UNLOCK_MULTIPLIER * DELUXE_UNLOCK_MULTIPLIER
+				cost = deluxe_unlock_cost * DELUXE_LEVEL_UPGRADE_RATE * pow(ROOM_LEVEL_UPGRADE_GROWTH, level - 1)
+	return round_money(cost * get_room_cost_yearly_factor(year))
 
 
-func get_room_change_cost() -> float:
-	return ROOM_CHANGE_COST
+func get_room_change_cost(room_number: int = 0, year: int = -1, change_type: String = "bathroom") -> float:
+	var room = get_room_by_number(room_number)
+	if room.is_empty():
+		return 0.0
+	var base_cost = BED_CHANGE_BASE_COST if change_type == "bed" else BATHROOM_CHANGE_BASE_COST
+	return round_money(base_cost * get_room_change_level_factor(room) * get_room_cost_yearly_factor(year))
+
+
+func get_room_type_unlock_base_cost(room_type: String) -> float:
+	return float(ROOM_UNLOCK_BASE_COSTS.get(room_type, ROOM_UNLOCK_BASE_COSTS["double"]))
+
+
+func get_room_cost_yearly_factor(year: int = -1) -> float:
+	var target_year = year
+	if target_year < 0:
+		target_year = int(Datum.get_date_dict().get("year", 2000))
+	var economy = get_economy_manager()
+	if economy != null and economy.has_method("get_general_price_multiplier"):
+		return float(economy.get_general_price_multiplier(target_year))
+	return 1.0
+
+
+func get_economy_manager():
+	return get_node_or_null("/root/HotelManagement/Ekonomika")
+
+
+func get_room_change_level_factor(room: Dictionary) -> float:
+	return pow(ROOM_CHANGE_LEVEL_GROWTH, max(get_room_progression_level(room) - 1, 0))
+
+
+func get_room_progression_level(room: Dictionary) -> int:
+	var category = str(room.get("category", "standard"))
+	var level = int(clamp(int(room.get("level", 1)), 1, 5))
+	match category:
+		"superior":
+			return 5 + level
+		"deluxe":
+			return 10 + level
+	return level
 
 
 func get_room_price_multiplier() -> float:

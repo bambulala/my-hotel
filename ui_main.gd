@@ -39,6 +39,10 @@ const GLOBAL_CONTROL_GAP = 4
 const NEXT_DAY_BUTTON_HEIGHT = GLOBAL_STATUS_HEIGHT
 const NAV_BUTTON_SIZE = Vector2(132, 72)
 const NAV_SETTINGS_BUTTON_SIZE = Vector2(72, 72)
+const REPORT_DIALOG_BORDER = Color(0.45, 0.76, 1.0)
+const BLOCKING_DIALOG_BORDER = Color(0.95, 0.24, 0.24)
+const HIRING_DIALOG_BORDER = Color(0.20, 0.86, 0.46)
+const DIALOG_DARK_BG = Color(0.025, 0.035, 0.04, 0.97)
 var generator
 var reservation_source
 var calendar_manager
@@ -59,8 +63,6 @@ var calendar_header_scroll: ScrollContainer
 var calendar_room_scroll: ScrollContainer
 var calendar_body_scroll: ScrollContainer
 var calendar_horizontal_scrollbar: HScrollBar
-var calendar_room_filter = "all"
-var calendar_filter_buttons = {}
 var finance_content
 var global_date_label: Label
 var global_balance_label: Label
@@ -69,11 +71,16 @@ var average_hotel_rating = 1.0
 var initial_rating_review_active = true
 var active_screen = "calendar"
 var next_day_error_dialog: AcceptDialog
+var emergency_substitution_dialog: ConfirmationDialog
+var external_help_dialog: ConfirmationDialog
 var next_day_earnings_dialog: AcceptDialog
 var loan_warning_dialog: ConfirmationDialog
 var game_over_dialog: AcceptDialog
+var hiring_candidate_dialog: ConfirmationDialog
 var pending_finance_notification_after_summary = false
 var pending_finance_notification = {}
+var pending_hiring_candidates = []
+var active_hiring_candidate = {}
 var game_over_active = false
 var active_employee_section = "Housekeeping"
 var employees_sections_row: HBoxContainer
@@ -220,12 +227,30 @@ func setup_next_day_dialogs():
 	next_day_error_dialog.title = "Ďalší deň"
 	next_day_error_dialog.ok_button_text = "OK"
 	add_child(next_day_error_dialog)
+	apply_dialog_style(next_day_error_dialog, BLOCKING_DIALOG_BORDER)
+
+	emergency_substitution_dialog = ConfirmationDialog.new()
+	emergency_substitution_dialog.title = "Chýbajúce zmeny"
+	emergency_substitution_dialog.ok_button_text = "Áno"
+	emergency_substitution_dialog.cancel_button_text = "Nie"
+	emergency_substitution_dialog.confirmed.connect(_on_emergency_substitution_confirmed)
+	add_child(emergency_substitution_dialog)
+	apply_dialog_style(emergency_substitution_dialog, BLOCKING_DIALOG_BORDER)
+
+	external_help_dialog = ConfirmationDialog.new()
+	external_help_dialog.title = "Externá výpomoc"
+	external_help_dialog.ok_button_text = "Áno"
+	external_help_dialog.cancel_button_text = "Nie"
+	external_help_dialog.confirmed.connect(_on_external_help_confirmed)
+	add_child(external_help_dialog)
+	apply_dialog_style(external_help_dialog, BLOCKING_DIALOG_BORDER)
 
 	next_day_earnings_dialog = AcceptDialog.new()
 	next_day_earnings_dialog.title = "Odchody hostí"
 	next_day_earnings_dialog.ok_button_text = "OK"
 	next_day_earnings_dialog.confirmed.connect(_on_earnings_dialog_confirmed)
 	add_child(next_day_earnings_dialog)
+	apply_dialog_style(next_day_earnings_dialog, REPORT_DIALOG_BORDER)
 
 	loan_warning_dialog = ConfirmationDialog.new()
 	loan_warning_dialog.title = "Nedostatok peňazí"
@@ -233,11 +258,22 @@ func setup_next_day_dialogs():
 	loan_warning_dialog.cancel_button_text = "Späť"
 	loan_warning_dialog.confirmed.connect(_on_loan_warning_confirmed)
 	add_child(loan_warning_dialog)
+	apply_dialog_style(loan_warning_dialog, BLOCKING_DIALOG_BORDER)
 
 	game_over_dialog = AcceptDialog.new()
 	game_over_dialog.title = "Game over"
 	game_over_dialog.ok_button_text = "OK"
 	add_child(game_over_dialog)
+	apply_dialog_style(game_over_dialog, BLOCKING_DIALOG_BORDER)
+
+	hiring_candidate_dialog = ConfirmationDialog.new()
+	hiring_candidate_dialog.title = "Nový zamestnanec"
+	hiring_candidate_dialog.ok_button_text = "Prijať"
+	hiring_candidate_dialog.cancel_button_text = "Odmietnuť"
+	hiring_candidate_dialog.confirmed.connect(_on_hiring_candidate_accepted)
+	hiring_candidate_dialog.canceled.connect(_on_hiring_candidate_rejected)
+	add_child(hiring_candidate_dialog)
+	apply_dialog_style(hiring_candidate_dialog, HIRING_DIALOG_BORDER)
 
 
 func setup_hotel_manager_connection():
@@ -247,6 +283,12 @@ func setup_hotel_manager_connection():
 	var blocked_callable = Callable(self, "_on_manager_next_day_blocked")
 	if hotel_manager.has_signal("next_day_blocked") and not hotel_manager.next_day_blocked.is_connected(blocked_callable):
 		hotel_manager.next_day_blocked.connect(blocked_callable)
+	var emergency_callable = Callable(self, "_on_manager_emergency_substitution_requested")
+	if hotel_manager.has_signal("emergency_substitution_requested") and not hotel_manager.emergency_substitution_requested.is_connected(emergency_callable):
+		hotel_manager.emergency_substitution_requested.connect(emergency_callable)
+	var external_help_callable = Callable(self, "_on_manager_external_help_requested")
+	if hotel_manager.has_signal("external_help_requested") and not hotel_manager.external_help_requested.is_connected(external_help_callable):
+		hotel_manager.external_help_requested.connect(external_help_callable)
 	var day_processed_callable = Callable(self, "_on_manager_day_processed")
 	if hotel_manager.has_signal("day_processed") and not hotel_manager.day_processed.is_connected(day_processed_callable):
 		hotel_manager.day_processed.connect(day_processed_callable)
@@ -259,6 +301,32 @@ func _on_manager_next_day_blocked(message: String):
 	show_next_day_error(message)
 
 
+func _on_manager_emergency_substitution_requested(message: String):
+	if emergency_substitution_dialog == null:
+		show_next_day_error(message)
+		return
+	emergency_substitution_dialog.dialog_text = message
+	emergency_substitution_dialog.popup_centered()
+
+
+func _on_emergency_substitution_confirmed():
+	if hotel_manager != null and hotel_manager.has_method("process_next_day_with_emergency_substitution"):
+		hotel_manager.process_next_day_with_emergency_substitution(self)
+
+
+func _on_manager_external_help_requested(message: String):
+	if external_help_dialog == null:
+		show_next_day_error(message)
+		return
+	external_help_dialog.dialog_text = message
+	external_help_dialog.popup_centered()
+
+
+func _on_external_help_confirmed():
+	if hotel_manager != null and hotel_manager.has_method("process_next_day_with_external_help"):
+		hotel_manager.process_next_day_with_external_help(self)
+
+
 func _on_manager_game_over_requested(message: String):
 	show_game_over(message)
 
@@ -266,6 +334,7 @@ func _on_manager_game_over_requested(message: String):
 func _on_manager_day_processed(summary: Dictionary):
 	pending_finance_notification = summary.get("finance_notification", {})
 	pending_finance_notification_after_summary = true
+	queue_hiring_candidates(summary.get("hiring_candidates", []), false)
 	next_day_earnings_dialog.title = "Súhrn dňa"
 	next_day_earnings_dialog.dialog_text = build_next_day_summary_text(summary)
 	next_day_earnings_dialog.popup_centered()
@@ -304,11 +373,28 @@ func build_next_day_summary_text(summary: Dictionary) -> String:
 		lines.append("Neupratané izby prenesené do ďalšieho dňa: " + str(int(summary.get("housekeeping_deferred_rooms", 0))) + " (" + format_hours(float(summary.get("housekeeping_deferred_hours", 0.0))) + ")")
 	var employee_daily = summary.get("employee_daily", {})
 	if employee_daily is Dictionary:
+		var sick_leaves = employee_daily.get("sick_leaves", [])
+		if sick_leaves is Array and not sick_leaves.is_empty():
+			for sick in sick_leaves:
+				if sick is Dictionary:
+					var sick_start = int(sick.get("start", summary.get("new_date", Datum.get_timestamp())))
+					var employee_text = str(sick.get("position", "Zamestnanec")) + " " + str(sick.get("name", ""))
+					if sick_start > int(summary.get("new_date", Datum.get_timestamp())):
+						lines.append(employee_text + " bude PN od " + format_ui_date(sick_start) + "!")
+					else:
+						lines.append(employee_text + " je PN!")
 		var resigned = employee_daily.get("resigned", [])
 		if resigned is Array and not resigned.is_empty():
 			lines.append("Výpovede zamestnancov: " + join_employee_names(resigned))
+	var hiring_candidates = summary.get("hiring_candidates", [])
+	if hiring_candidates is Array and not hiring_candidates.is_empty():
+		lines.append("Nájdení kandidáti na pracovné miesta: " + str(hiring_candidates.size()))
 	if int(summary.get("rejected_removed", 0)) > 0:
 		lines.append("Vymazané odmietnuté rezervácie: " + str(int(summary.get("rejected_removed", 0))))
+	if int(summary.get("confirmed_rejections", 0)) > 0:
+		lines.append("Definitívne odmietnuté potvrdené rezervácie: " + str(int(summary.get("confirmed_rejections", 0))))
+		if int(summary.get("confirmed_rejection_reviews", 0)) > 0:
+			lines.append("Negatívne recenzie za odmietnutie: " + str(int(summary.get("confirmed_rejection_reviews", 0))))
 	if int(summary.get("old_removed", 0)) > 0:
 		lines.append("Archivované staré rezervácie: " + str(int(summary.get("old_removed", 0))))
 	if bool(summary.get("month_closed", false)):
@@ -318,8 +404,26 @@ func build_next_day_summary_text(summary: Dictionary) -> String:
 		lines.append("")
 		lines.append("Udalosti:")
 		for event in events:
-			lines.append("- " + str(event))
+			lines.append("- " + format_day_event(event))
 	return "\n".join(lines)
+
+
+func format_day_event(event) -> String:
+	if not (event is Dictionary):
+		return str(event)
+	var title = str(event.get("title", "Udalosť"))
+	var description = str(event.get("description", ""))
+	var text = title
+	if description != "":
+		text += ": " + description
+	var results = event.get("results", [])
+	if results is Array:
+		for result in results:
+			if result is Dictionary and str(result.get("message", "")) != "":
+				text += " (" + str(result.get("message", "")) + ")"
+	if str(event.get("type", "")) == "choice":
+		text += " [čaká na rozhodnutie]"
+	return text
 
 
 func join_employee_names(items: Array) -> String:
@@ -373,9 +477,85 @@ func refresh_finances_after_day_change():
 
 
 func _on_earnings_dialog_confirmed():
+	if show_next_hiring_candidate_if_any():
+		return
 	if pending_finance_notification_after_summary:
 		pending_finance_notification_after_summary = false
 		check_balance_after_next_day()
+
+
+func queue_hiring_candidates(candidates, show_now = true):
+	if candidates is Dictionary and not candidates.is_empty():
+		pending_hiring_candidates.append(candidates)
+	elif candidates is Array:
+		for candidate in candidates:
+			if candidate is Dictionary and not candidate.is_empty():
+				pending_hiring_candidates.append(candidate)
+	if show_now:
+		show_next_hiring_candidate_if_any()
+
+
+func show_hiring_candidate(candidate: Dictionary):
+	queue_hiring_candidates([candidate], true)
+
+
+func show_next_hiring_candidate_if_any() -> bool:
+	if pending_hiring_candidates.is_empty():
+		return false
+	active_hiring_candidate = pending_hiring_candidates.pop_front()
+	if not (active_hiring_candidate is Dictionary) or active_hiring_candidate.is_empty():
+		active_hiring_candidate = {}
+		return show_next_hiring_candidate_if_any()
+	var section = str(active_hiring_candidate.get("section", ""))
+	var position = str(active_hiring_candidate.get("position", ""))
+	var candidate_name = str(active_hiring_candidate.get("name", ""))
+	hiring_candidate_dialog.title = "Nový zamestnanec"
+	hiring_candidate_dialog.dialog_text = "Našlo sa obsadenie pracovného miesta.\n\nOddelenie: %s\nPozícia: %s\nMeno: %s\n\nChceš zamestnanca prijať?" % [section, get_position_display_name_for_ui(position), candidate_name]
+	hiring_candidate_dialog.popup_centered()
+	return true
+
+
+func _on_hiring_candidate_accepted():
+	handle_hiring_candidate_decision(true)
+
+
+func _on_hiring_candidate_rejected():
+	handle_hiring_candidate_decision(false)
+
+
+func handle_hiring_candidate_decision(accepted: bool):
+	if employees_manager == null or active_hiring_candidate.is_empty():
+		active_hiring_candidate = {}
+		finish_hiring_candidate_flow()
+		return
+	var job_id = str(active_hiring_candidate.get("id", ""))
+	var result = {}
+	if accepted and employees_manager.has_method("accept_hiring_candidate"):
+		result = employees_manager.accept_hiring_candidate(job_id)
+	elif not accepted and employees_manager.has_method("reject_hiring_candidate"):
+		result = employees_manager.reject_hiring_candidate(job_id)
+	if not bool(result.get("ok", true)):
+		show_next_day_error(str(result.get("message", "Zamestnanca sa nepodarilo spracovať.")))
+	active_hiring_candidate = {}
+	if finance_content != null and finance_content.has_method("refresh_finances"):
+		finance_content.refresh_finances()
+	if employees_ui != null and employees_ui.has_method("_refresh_section"):
+		employees_ui.call_deferred("_refresh_section")
+	finish_hiring_candidate_flow()
+
+
+func finish_hiring_candidate_flow():
+	if show_next_hiring_candidate_if_any():
+		return
+	if pending_finance_notification_after_summary:
+		pending_finance_notification_after_summary = false
+		check_balance_after_next_day()
+
+
+func get_position_display_name_for_ui(position: String) -> String:
+	if employees_ui != null and employees_ui.has_method("get_position_display_name"):
+		return str(employees_ui.get_position_display_name(position))
+	return position
 
 
 func check_balance_after_next_day():
@@ -524,7 +704,8 @@ func setup_calendar_layout():
 	var h_sync_callable = Callable(self, "_on_calendar_horizontal_scrollbar_changed")
 	if calendar_horizontal_scrollbar != null and not calendar_horizontal_scrollbar.value_changed.is_connected(h_sync_callable):
 		calendar_horizontal_scrollbar.value_changed.connect(h_sync_callable)
-	setup_calendar_room_filter_row(frame)
+	if calendar_ui != null and calendar_ui.has_method("setup_room_filter_row"):
+		calendar_ui.setup_room_filter_row(frame)
 	var body_v_scroll = calendar_body_scroll.get_v_scroll_bar()
 	var v_sync_callable = Callable(self, "_sync_calendar_room_scroll")
 	if body_v_scroll != null and not body_v_scroll.value_changed.is_connected(v_sync_callable):
@@ -537,69 +718,6 @@ func setup_calendar_layout():
 		calendar_body_scroll.gui_input.connect(wheel_callable)
 
 	print("ui debug: layout kalendára pripravený")
-
-
-func setup_calendar_room_filter_row(frame: Node):
-	var filter_row = frame.get_node_or_null("CalendarRoomFilterRow")
-	if filter_row == null:
-		filter_row = HBoxContainer.new()
-		filter_row.name = "CalendarRoomFilterRow"
-		filter_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		filter_row.custom_minimum_size = Vector2(0, 30)
-		filter_row.add_theme_constant_override("separation", 6)
-		frame.add_child(filter_row)
-	else:
-		clear_container(filter_row)
-	calendar_filter_buttons.clear()
-	var label = Label.new()
-	label.text = "filtrovať izby:"
-	label.custom_minimum_size = Vector2(ROOM_COLUMN_WIDTH + 86, 28)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_color_override("font_color", Color.WHITE)
-	filter_row.add_child(label)
-	for option in get_calendar_room_filter_options():
-		var button = Button.new()
-		button.text = str(option["label"])
-		button.custom_minimum_size = Vector2(58 if str(option["key"]) != "all" else 76, 24)
-		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(Callable(self, "_on_calendar_room_filter_pressed").bind(str(option["key"])))
-		filter_row.add_child(button)
-		calendar_filter_buttons[str(option["key"])] = button
-	update_calendar_room_filter_buttons()
-
-
-func get_calendar_room_filter_options() -> Array:
-	return [
-		{"key": "all", "label": "všetky"},
-		{"key": "single", "label": "1L"},
-		{"key": "double", "label": "2L"},
-		{"key": "triple", "label": "3L"},
-		{"key": "suite", "label": "Suite"},
-		{"key": "apartment", "label": "Apt"}
-	]
-
-
-func _on_calendar_room_filter_pressed(filter_key: String):
-	if calendar_room_filter == filter_key:
-		return
-	calendar_room_filter = filter_key
-	build_calendar_model()
-	if calendar_body_scroll != null:
-		calendar_body_scroll.scroll_vertical = 0
-		_sync_calendar_room_scroll(0)
-	populate_calendar_view()
-	update_calendar_room_filter_buttons()
-
-
-func update_calendar_room_filter_buttons():
-	for key in calendar_filter_buttons.keys():
-		var button = calendar_filter_buttons[key]
-		if button == null:
-			continue
-		var active = str(key) == calendar_room_filter
-		apply_button_style(button, Color(0.18, 0.38, 0.24) if active else Color(0.14, 0.18, 0.17), 4)
-		button.add_theme_color_override("font_color", Color.WHITE)
 
 
 func setup_reservations_scroll():
@@ -796,9 +914,13 @@ func setup_global_balance_display():
 
 
 func setup_finance_connection():
-	finance_content = finance_screen.get_node_or_null("FinanceContent")
+	if finance_content == null:
+		finance_content = get_node_or_null("/root/HotelManagement/Financie")
 	if finance_content == null:
 		return
+	var finance_ui = finance_screen.get_node_or_null("UiFinancie")
+	if finance_ui != null and finance_content.has_method("set_finance_ui"):
+		finance_content.set_finance_ui(finance_ui)
 	if finance_content.has_signal("balance_changed"):
 		var balance_callable = Callable(self, "_on_finance_balance_changed")
 		if not finance_content.balance_changed.is_connected(balance_callable):
@@ -819,6 +941,7 @@ func _on_finance_rooms_changed():
 	var previous_perf_debug = performance_debug_enabled
 	performance_debug_enabled = true
 	setup_assignment_manager()
+	refresh_live_reservation_prices()
 	build_calendar_model()
 	refresh_active_view()
 	performance_debug_enabled = previous_perf_debug
@@ -830,10 +953,17 @@ func _on_rooms_manager_changed():
 	var previous_perf_debug = performance_debug_enabled
 	performance_debug_enabled = true
 	setup_assignment_manager()
+	refresh_live_reservation_prices()
 	build_calendar_model()
 	refresh_active_view()
 	performance_debug_enabled = previous_perf_debug
 	print("ui perf: rooms_changed total ", Time.get_ticks_msec() - start, " ms")
+
+
+func refresh_live_reservation_prices():
+	var manager = get_node_or_null("/root/HotelManagement")
+	if manager != null and manager.has_method("refresh_today_new_reservation_prices"):
+		manager.refresh_today_new_reservation_prices()
 
 
 func update_global_balance_label(value = null):
@@ -871,6 +1001,7 @@ func setup_data_sources():
 	rooms_manager = get_node_or_null("/root/HotelManagement/Izby")
 	employees_manager = get_node_or_null("/root/HotelManagement/Zamestnanci")
 	departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
+	finance_content = get_node_or_null("/root/HotelManagement/Financie")
 	if generator != null and generator.has_method("load_generation_data"):
 		generator.load_generation_data()
 	if rooms_manager != null and rooms_manager.has_signal("rooms_changed"):
@@ -908,7 +1039,8 @@ func build_calendar_model():
 	var source_rooms = []
 	if rooms_manager != null and rooms_manager.has_method("get_calendar_rooms"):
 		source_rooms = rooms_manager.get_calendar_rooms()
-	source_rooms = filter_calendar_rooms(source_rooms)
+	if calendar_ui != null and calendar_ui.has_method("filter_calendar_rooms"):
+		source_rooms = calendar_ui.filter_calendar_rooms(source_rooms)
 	if calendar_manager != null and calendar_manager.has_method("setup_model"):
 		calendar_manager.setup_model(source_rooms, reservations, CALENDAR_FUTURE_DAYS)
 		calendar_rooms = calendar_manager.get_rooms()
@@ -917,16 +1049,6 @@ func build_calendar_model():
 		push_error("ui debug: Kalendar manager sa nenasiel, model kalendara sa nevytvoril")
 		calendar_rooms.clear()
 		calendar_days.clear()
-
-
-func filter_calendar_rooms(source_rooms: Array) -> Array:
-	if calendar_room_filter == "all":
-		return source_rooms
-	var filtered = []
-	for room in source_rooms:
-		if str(room.get("type", "")) == calendar_room_filter:
-			filtered.append(room)
-	return filtered
 
 
 func create_date(year: int, month: int, day: int) -> int:
@@ -1073,6 +1195,62 @@ func apply_button_style(button: Button, color: Color, corner_radius = 0, thick_l
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", pressed)
 	button.add_theme_stylebox_override("focus", normal)
+
+
+func make_dialog_style(border_color: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = DIALOG_DARK_BG
+	style.border_color = border_color
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 14
+	style.content_margin_bottom = 14
+	return style
+
+
+func make_dialog_button_style(border_color: Color, bg_color: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg_color
+	style.border_color = border_color
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 18
+	style.content_margin_right = 18
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
+
+func apply_dialog_button_style(button: Button, border_color: Color):
+	var normal = make_dialog_button_style(border_color, Color(0.09, 0.12, 0.13, 1.0))
+	var hover = make_dialog_button_style(border_color.lightened(0.25), Color(0.13, 0.17, 0.18, 1.0))
+	var pressed = make_dialog_button_style(border_color.darkened(0.10), Color(0.06, 0.08, 0.09, 1.0))
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", hover)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_focus_color", Color.WHITE)
+
+
+func apply_dialog_style(dialog: Window, border_color: Color):
+	dialog.add_theme_stylebox_override("panel", make_dialog_style(border_color))
+	dialog.add_theme_color_override("font_color", Color.WHITE)
+	dialog.add_theme_color_override("title_color", Color.WHITE)
+	dialog.add_theme_color_override("close_button_color", Color.WHITE)
+	dialog.add_theme_color_override("close_button_hover_color", border_color.lightened(0.25))
+	if dialog.has_method("get_ok_button"):
+		var ok_button = dialog.call("get_ok_button")
+		if ok_button is Button:
+			apply_dialog_button_style(ok_button, border_color)
+	if dialog.has_method("get_cancel_button"):
+		var cancel_button = dialog.call("get_cancel_button")
+		if cancel_button is Button:
+			apply_dialog_button_style(cancel_button, border_color.darkened(0.05))
 
 
 func apply_nav_button_style(button: Button, active: bool):

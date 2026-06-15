@@ -1,7 +1,7 @@
 extends Node
 
 var ui
-var active_section = "Housekeeping"
+var active_section = "Prevádzka a údržba"
 var brigadier_hours_popup: PopupPanel
 var pending_brigadier_shift = {}
 var variable_shift_popup: PopupPanel
@@ -9,10 +9,21 @@ var pending_variable_shift = {}
 var employee_detail_popup: PopupPanel
 var employee_bonus_popup: PopupPanel
 var hire_employee_popup: PopupPanel
+var promotion_popup: PopupPanel
+var safety_training_popup: PopupPanel
 var department_upgrade_popup: PopupPanel
+var department_upgrade_confirm_popup: PopupPanel
+var pending_department_upgrade_option = {}
 var department_actions_row: HBoxContainer
 var department_buy_button: Button
 var department_hire_button: Button
+var department_safety_training_button: Button
+var pending_hire_position_after_promotion = ""
+var pending_hire_paid_cost = -1.0
+var selected_promotion_candidate = {}
+var promotion_candidate_buttons = {}
+var safety_training_selected = {}
+var safety_training_total_label: Label
 
 const SECONDS_PER_DAY = 86400
 const EMPLOYEE_DETAIL_POPUP_SIZE = Vector2i(388, 238)
@@ -28,9 +39,14 @@ const SECTION_BUTTON_LOCKED = Color(0.07, 0.08, 0.08)
 const SECTION_BUTTON_BORDER = Color(0.10, 0.78, 0.42)
 const SECTION_BUTTON_ACTIVE_BORDER = Color(0.25, 1.0, 0.58)
 const SECTION_BUTTON_LOCKED_BORDER = Color(0.35, 0.35, 0.35)
+const HIRE_BUTTON_DARK = Color(0.05, 0.14, 0.24)
+const HIRE_BUTTON_MID = Color(0.08, 0.24, 0.38)
+const HIRE_BUTTON_BORDER = Color(0.35, 0.74, 1.0)
+const HIRE_BUTTON_BORDER_SOFT = Color(0.56, 0.84, 1.0)
 const WORKLOAD_OK_COLOR = Color(0.78, 1.0, 0.72)
 const CENTER_POPUP_MIN_SIZE = Vector2i(520, 320)
 const CENTER_POPUP_MAX_SIZE = Vector2i(720, 520)
+const UPGRADE_CONFIRM_POPUP_SIZE = Vector2i(500, 230)
 const HALF_DAY_SECTIONS = ["Recepcia", "Reštaurácia a bar"]
 const HALF_DAY_SLOTS = ["am", "pm"]
 const NIGHT_SHIFT_SLOT = "night"
@@ -149,9 +165,13 @@ func populate_section_buttons():
 	if ui.employees_sections_row == null:
 		return
 	ui.clear_container(ui.employees_sections_row)
-	var sections = ["Housekeeping"]
-	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_sections"):
+	var sections = ["Prevádzka a údržba", "Iné"]
+	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_unlocked_sections"):
+		sections = ui.departments_manager.get_unlocked_sections()
+	elif "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("get_sections"):
 		sections = ui.departments_manager.get_sections()
+	if not sections.has(active_section) and not sections.is_empty():
+		active_section = str(sections[0])
 	for section in sections:
 		var section_name = str(section)
 		var button = Button.new()
@@ -161,7 +181,6 @@ func populate_section_buttons():
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.tooltip_text = section_name
 		apply_section_button_style(button, section_name)
-		button.disabled = not is_section_unlocked(section_name)
 		button.pressed.connect(Callable(self, "_on_section_selected").bind(section_name))
 		button.add_child(create_section_button_content(section_name))
 		ui.employees_sections_row.add_child(button)
@@ -223,7 +242,11 @@ func get_section_title(section: String) -> String:
 func is_section_unlocked(section: String) -> bool:
 	if "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("is_department_unlocked"):
 		return bool(ui.departments_manager.is_department_unlocked(section))
-	return section in ["Housekeeping", "Prevádzka a údržba"]
+	return section in ["Housekeeping", "Prevádzka a údržba", "Iné"]
+
+
+func is_operations_section(section: String) -> bool:
+	return section == "Prevádzka a údržba"
 
 
 func apply_section_button_style(button: Button, section: String):
@@ -272,6 +295,59 @@ func make_section_buy_style(bg: Color, border: Color) -> StyleBoxFlat:
 	return style
 
 
+func make_soft_action_style(bg: Color, border: Color, border_width: int = 1) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(border_width)
+	style.set_corner_radius_all(6)
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.22)
+	style.shadow_size = 4
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 7
+	style.content_margin_bottom = 7
+	return style
+
+
+func apply_green_action_button_style(button: Button, primary: bool = true):
+	var base = Color(0.10, 0.34, 0.18) if primary else Color(0.06, 0.14, 0.09)
+	var border = SECTION_BUTTON_ACTIVE_BORDER if primary else SECTION_BUTTON_BORDER
+	button.add_theme_stylebox_override("normal", make_soft_action_style(base, border, 1))
+	button.add_theme_stylebox_override("hover", make_soft_action_style(base.lightened(0.10), SECTION_BUTTON_ACTIVE_BORDER, 2))
+	button.add_theme_stylebox_override("pressed", make_soft_action_style(base.darkened(0.08), SECTION_BUTTON_ACTIVE_BORDER, 2))
+	button.add_theme_stylebox_override("focus", make_soft_action_style(base, SECTION_BUTTON_ACTIVE_BORDER, 2))
+	button.add_theme_stylebox_override("disabled", make_soft_action_style(Color(0.12, 0.12, 0.12), SECTION_BUTTON_LOCKED_BORDER, 1))
+	apply_action_button_text_style(button)
+
+
+func apply_blue_action_button_style(button: Button, primary: bool = true):
+	var base = HIRE_BUTTON_MID if primary else HIRE_BUTTON_DARK
+	var border = HIRE_BUTTON_BORDER_SOFT if primary else HIRE_BUTTON_BORDER
+	button.add_theme_stylebox_override("normal", make_soft_action_style(base, border, 1))
+	button.add_theme_stylebox_override("hover", make_soft_action_style(base.lightened(0.10), HIRE_BUTTON_BORDER_SOFT, 2))
+	button.add_theme_stylebox_override("pressed", make_soft_action_style(base.darkened(0.08), HIRE_BUTTON_BORDER, 2))
+	button.add_theme_stylebox_override("focus", make_soft_action_style(base, HIRE_BUTTON_BORDER_SOFT, 2))
+	button.add_theme_stylebox_override("disabled", make_soft_action_style(Color(0.12, 0.12, 0.12), SECTION_BUTTON_LOCKED_BORDER, 1))
+	apply_action_button_text_style(button)
+
+
+func apply_neutral_action_button_style(button: Button):
+	button.add_theme_stylebox_override("normal", make_soft_action_style(Color(0.14, 0.15, 0.15), Color(0.46, 0.52, 0.50), 1))
+	button.add_theme_stylebox_override("hover", make_soft_action_style(Color(0.19, 0.20, 0.20), Color(0.62, 0.70, 0.66), 1))
+	button.add_theme_stylebox_override("pressed", make_soft_action_style(Color(0.10, 0.11, 0.11), Color(0.46, 0.52, 0.50), 1))
+	button.add_theme_stylebox_override("focus", make_soft_action_style(Color(0.14, 0.15, 0.15), Color(0.62, 0.70, 0.66), 1))
+	apply_action_button_text_style(button)
+
+
+func apply_action_button_text_style(button: Button):
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_focus_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color(0.55, 0.58, 0.58))
+
+
 func setup_department_buy_button():
 	department_actions_row = ui.employees_screen.get_node_or_null("DepartmentActionsRow")
 	if department_actions_row == null:
@@ -295,11 +371,7 @@ func setup_department_buy_button():
 	department_buy_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	department_buy_button.size_flags_vertical = Control.SIZE_SHRINK_END
 	department_buy_button.add_theme_font_size_override("font_size", 13)
-	department_buy_button.add_theme_color_override("font_color", Color.WHITE)
-	department_buy_button.add_theme_stylebox_override("normal", make_section_buy_style(Color(0.10, 0.34, 0.18), SECTION_BUTTON_BORDER))
-	department_buy_button.add_theme_stylebox_override("hover", make_section_buy_style(Color(0.14, 0.45, 0.24), SECTION_BUTTON_ACTIVE_BORDER))
-	department_buy_button.add_theme_stylebox_override("pressed", make_section_buy_style(Color(0.07, 0.26, 0.14), SECTION_BUTTON_ACTIVE_BORDER))
-	department_buy_button.add_theme_stylebox_override("disabled", make_section_buy_style(Color(0.12, 0.12, 0.12), SECTION_BUTTON_LOCKED_BORDER))
+	apply_green_action_button_style(department_buy_button)
 	var buy_callable = Callable(self, "_on_department_buy_pressed")
 	if not department_buy_button.pressed.is_connected(buy_callable):
 		department_buy_button.pressed.connect(buy_callable)
@@ -313,27 +385,43 @@ func setup_department_buy_button():
 	department_hire_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	department_hire_button.size_flags_vertical = Control.SIZE_SHRINK_END
 	department_hire_button.add_theme_font_size_override("font_size", 13)
-	department_hire_button.add_theme_color_override("font_color", Color.WHITE)
-	department_hire_button.add_theme_stylebox_override("normal", make_section_buy_style(Color(0.12, 0.26, 0.32), Color(0.24, 0.70, 0.78)))
-	department_hire_button.add_theme_stylebox_override("hover", make_section_buy_style(Color(0.16, 0.34, 0.42), Color(0.35, 0.88, 0.92)))
-	department_hire_button.add_theme_stylebox_override("pressed", make_section_buy_style(Color(0.08, 0.20, 0.26), Color(0.35, 0.88, 0.92)))
-	department_hire_button.add_theme_stylebox_override("disabled", make_section_buy_style(Color(0.12, 0.12, 0.12), SECTION_BUTTON_LOCKED_BORDER))
+	apply_blue_action_button_style(department_hire_button)
 	var hire_callable = Callable(self, "_on_department_hire_pressed")
 	if not department_hire_button.pressed.is_connected(hire_callable):
 		department_hire_button.pressed.connect(hire_callable)
+
+	department_safety_training_button = department_actions_row.get_node_or_null("DepartmentSafetyTrainingButton")
+	if department_safety_training_button == null:
+		department_safety_training_button = Button.new()
+		department_safety_training_button.name = "DepartmentSafetyTrainingButton"
+		department_actions_row.add_child(department_safety_training_button)
+	department_safety_training_button.custom_minimum_size = Vector2(170, 34)
+	department_safety_training_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	department_safety_training_button.size_flags_vertical = Control.SIZE_SHRINK_END
+	department_safety_training_button.add_theme_font_size_override("font_size", 13)
+	apply_green_action_button_style(department_safety_training_button, false)
+	var training_callable = Callable(self, "_on_safety_training_pressed")
+	if not department_safety_training_button.pressed.is_connected(training_callable):
+		department_safety_training_button.pressed.connect(training_callable)
 	refresh_department_buy_button()
 
 
 func refresh_department_buy_button():
 	if department_buy_button == null:
 		return
-	department_buy_button.text = "KÚPIŤ VYLEPŠENIA"
+	department_buy_button.text = "Kúpiť vylepšenia"
 	department_buy_button.tooltip_text = "Vylepšenia oddelenia: " + active_section
 	department_buy_button.disabled = not is_section_unlocked(active_section)
 	if department_hire_button != null:
-		department_hire_button.text = "NOVÝ ZAMESTNANEC"
+		department_hire_button.text = "Nový zamestnanec"
 		department_hire_button.tooltip_text = "Prijať zamestnanca do oddelenia: " + active_section
 		department_hire_button.disabled = not is_section_unlocked(active_section)
+	if department_safety_training_button != null:
+		var operations_unlocked = is_section_unlocked("Prevádzka a údržba")
+		department_safety_training_button.visible = is_operations_section(active_section)
+		department_safety_training_button.text = "Školenie BOZP"
+		department_safety_training_button.tooltip_text = "Vybrať zamestnancov na pravidelné školenie bezpečnosti pri práci."
+		department_safety_training_button.disabled = not operations_unlocked
 
 
 func _on_department_buy_pressed():
@@ -373,7 +461,7 @@ func show_department_upgrade_popup():
 	list.add_theme_constant_override("separation", 8)
 	scroll.add_child(list)
 
-	var options = get_department_upgrade_options(active_section)
+	var options = sort_department_upgrade_options(get_department_upgrade_options(active_section))
 	if options.is_empty():
 		var empty = Label.new()
 		empty.text = "Žiadne dostupné vylepšenia."
@@ -381,7 +469,12 @@ func show_department_upgrade_popup():
 		empty.add_theme_color_override("font_color", Color(0.9, 0.9, 0.86))
 		list.add_child(empty)
 	else:
+		var last_section_title = ""
 		for option in options:
+			var section_title = get_department_upgrade_section_title(option)
+			if section_title != last_section_title:
+				list.add_child(create_department_upgrade_section_label(section_title))
+				last_section_title = section_title
 			list.add_child(create_department_upgrade_button(option))
 
 	content.add_child(create_center_popup_ok_button(Callable(self, "hide_department_upgrade_popup")))
@@ -389,6 +482,7 @@ func show_department_upgrade_popup():
 
 
 func hide_department_upgrade_popup():
+	hide_department_upgrade_confirm_popup()
 	if department_upgrade_popup != null:
 		department_upgrade_popup.queue_free()
 		department_upgrade_popup = null
@@ -400,19 +494,154 @@ func get_department_upgrade_options(section: String) -> Array:
 	return []
 
 
+func sort_department_upgrade_options(options: Array) -> Array:
+	var sorted = options.duplicate(true)
+	sorted.sort_custom(Callable(self, "compare_department_upgrade_options"))
+	return sorted
+
+
+func compare_department_upgrade_options(a: Dictionary, b: Dictionary) -> bool:
+	var priority_a = get_department_upgrade_sort_priority(a)
+	var priority_b = get_department_upgrade_sort_priority(b)
+	if priority_a == priority_b:
+		return str(a.get("title", "")) < str(b.get("title", ""))
+	return priority_a < priority_b
+
+
+func get_department_upgrade_sort_priority(option: Dictionary) -> int:
+	var option_type = str(option.get("type", ""))
+	var upgrade_id = str(option.get("id", ""))
+	if option_type == "department_unlock" or upgrade_id.begins_with("department_unlock:"):
+		if upgrade_id == "department_unlock:Housekeeping":
+			return 0
+		return 10
+	if option_type == "housekeeping_upgrade" or upgrade_id == "daily_room_cleaning":
+		return 15
+	if option_type == "position_unlock" or upgrade_id.begins_with("position_unlock:"):
+		return 20
+	if str(upgrade_id) in ["breakfast", "dinner"]:
+		return 30
+	return 40
+
+
 func create_department_upgrade_button(option: Dictionary) -> Button:
 	var button = Button.new()
 	var price = float(option.get("price", 0.0))
-	button.text = str(option.get("title", "")).to_upper()
+	button.text = capitalize_first_letter(str(option.get("title", "")))
+	var price_label = str(option.get("price_label", ""))
+	if price_label != "":
+		button.text += " - " + price_label
 	if price > 0.0 and "finance_content" in ui and ui.finance_content != null and ui.finance_content.has_method("format_money"):
 		button.text += " - " + ui.finance_content.format_money(price)
+	button.tooltip_text = get_department_upgrade_tooltip(option)
 	button.custom_minimum_size = Vector2(0, 34)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size", 12)
-	ui.apply_button_style(button, Color(0.18, 0.18, 0.18), 4)
-	button.disabled = bool(option.get("maxed", false)) or not can_afford_department_upgrade(price)
-	button.pressed.connect(Callable(self, "_on_department_upgrade_selected").bind(str(option.get("id", ""))))
+	apply_green_action_button_style(button, true)
+	button.disabled = bool(option.get("disabled", false)) or bool(option.get("maxed", false)) or not can_afford_department_upgrade(price)
+	var option_data = option.duplicate(true)
+	button.pressed.connect(Callable(self, "_on_department_upgrade_pressed").bind(option_data))
 	return button
+
+
+func capitalize_first_letter(text: String) -> String:
+	var cleaned = text.strip_edges()
+	if cleaned.is_empty():
+		return cleaned
+	return cleaned.substr(0, 1).to_upper() + cleaned.substr(1)
+
+
+func create_department_upgrade_section_label(text: String) -> Label:
+	var label = Label.new()
+	label.text = text
+	label.custom_minimum_size = Vector2(0, 24)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override("font_color", Color(0.72, 1.0, 0.78))
+	label.add_theme_stylebox_override("normal", make_upgrade_section_label_style())
+	return label
+
+
+func make_upgrade_section_label_style() -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.13, 0.07, 0.95)
+	style.border_color = SECTION_BUTTON_BORDER
+	style.set_border_width_all(0)
+	style.border_width_bottom = 2
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 3
+	style.content_margin_bottom = 3
+	return style
+
+
+func get_department_upgrade_section_title(option: Dictionary) -> String:
+	var option_type = str(option.get("type", ""))
+	var upgrade_id = str(option.get("id", ""))
+	if option_type == "department_unlock" or upgrade_id.begins_with("department_unlock:"):
+		return "Oddelenia"
+	if option_type == "position_unlock" or upgrade_id.begins_with("position_unlock:"):
+		return "Pozície"
+	if upgrade_id in ["breakfast", "dinner"]:
+		return "Strava"
+	return "Vylepšenia"
+
+
+func get_department_upgrade_tooltip(option: Dictionary) -> String:
+	var description = str(option.get("description", "")).strip_edges()
+	if description != "":
+		return get_first_sentence(description)
+	var option_type = str(option.get("type", ""))
+	var upgrade_id = str(option.get("id", ""))
+	if option_type == "position_unlock" or upgrade_id.begins_with("position_unlock:"):
+		var position = str(option.get("position", upgrade_id.replace("position_unlock:", "")))
+		return "Odomkne pozíciu: " + get_position_display_name(position) + "."
+	if option_type == "department_unlock" or upgrade_id.begins_with("department_unlock:"):
+		var section = upgrade_id.replace("department_unlock:", "")
+		return "Odomkne oddelenie: " + section + "."
+	if upgrade_id == "breakfast":
+		return "Zvýši dopyt po raňajkách pri nastavenej cene."
+	if upgrade_id == "dinner":
+		return "Zvýši dopyt po večeriach pri nastavenej cene."
+	var effects = option.get("effects", [])
+	if effects is Array and not effects.is_empty():
+		return summarize_upgrade_effects(effects)
+	return "Upraví parametre oddelenia."
+
+
+func summarize_upgrade_effects(effects: Array) -> String:
+	var summaries = PackedStringArray()
+	for effect in effects:
+		if not (effect is Dictionary):
+			continue
+		var target = str(effect.get("target", ""))
+		var key = str(effect.get("key", effect.get("id", "")))
+		match target:
+			"extras":
+				summaries.append("Pridá extras.")
+			"external":
+				summaries.append("Zvýši externé tržby.")
+			"employees":
+				summaries.append("Ovplyvní zamestnancov.")
+			"ratings":
+				summaries.append("Zlepší hodnotenie hostí.")
+			"rooms":
+				summaries.append("Ovplyvní izby alebo cenu ubytovania.")
+			_:
+				if key != "":
+					summaries.append("Efekt: " + key + ".")
+	if summaries.is_empty():
+		return "Upraví parametre oddelenia."
+	return " ".join(summaries)
+
+
+func get_first_sentence(text: String) -> String:
+	var cleaned = text.strip_edges().replace("\n", " ")
+	var dot_index = cleaned.find(".")
+	if dot_index >= 0:
+		return cleaned.substr(0, dot_index + 1)
+	return cleaned
 
 
 func can_afford_department_upgrade(price: float) -> bool:
@@ -423,6 +652,113 @@ func can_afford_department_upgrade(price: float) -> bool:
 	if "current_balance" in ui.finance_content:
 		return float(ui.finance_content.current_balance) >= price
 	return true
+
+
+func _on_department_upgrade_pressed(option: Dictionary):
+	if bool(option.get("disabled", false)) or bool(option.get("maxed", false)):
+		return
+	show_department_upgrade_confirm_popup(option)
+
+
+func show_department_upgrade_confirm_popup(option: Dictionary):
+	hide_department_upgrade_confirm_popup()
+	pending_department_upgrade_option = option.duplicate(true)
+	department_upgrade_confirm_popup = PopupPanel.new()
+	department_upgrade_confirm_popup.name = "DepartmentUpgradeConfirmPopup"
+	department_upgrade_confirm_popup.unresizable = true
+	department_upgrade_confirm_popup.add_theme_stylebox_override("panel", make_center_popup_style(SECTION_BUTTON_BORDER))
+	ui.employees_screen.add_child(department_upgrade_confirm_popup)
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(440, 0)
+	content.add_theme_constant_override("separation", 10)
+	department_upgrade_confirm_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Zakúpiť vylepšenie"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var price = float(option.get("price", 0.0))
+	var price_text = ui.finance_content.format_money(price) if "finance_content" in ui and ui.finance_content != null and ui.finance_content.has_method("format_money") else str(price) + " €"
+	var question = Label.new()
+	question.text = "Naozaj chceš zakúpiť „%s“ za %s?" % [capitalize_first_letter(str(option.get("title", "vylepšenie"))), price_text]
+	question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	question.add_theme_color_override("font_color", Color.WHITE)
+	question.add_theme_font_size_override("font_size", 14)
+	content.add_child(question)
+
+	var description = Label.new()
+	description.text = get_department_upgrade_description(option)
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_color_override("font_color", Color(0.90, 0.96, 0.88))
+	description.add_theme_font_size_override("font_size", 13)
+	content.add_child(description)
+
+	var buttons = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	content.add_child(buttons)
+
+	var yes_button = Button.new()
+	yes_button.text = "Áno"
+	yes_button.custom_minimum_size = Vector2(120, 32)
+	apply_green_action_button_style(yes_button, true)
+	yes_button.pressed.connect(Callable(self, "_on_department_upgrade_confirmed"))
+	buttons.add_child(yes_button)
+
+	var no_button = Button.new()
+	no_button.text = "Nie"
+	no_button.custom_minimum_size = Vector2(120, 32)
+	apply_neutral_action_button_style(no_button)
+	no_button.pressed.connect(Callable(self, "hide_department_upgrade_confirm_popup"))
+	buttons.add_child(no_button)
+
+	department_upgrade_confirm_popup.popup_centered(UPGRADE_CONFIRM_POPUP_SIZE)
+	department_upgrade_confirm_popup.size = UPGRADE_CONFIRM_POPUP_SIZE
+	department_upgrade_confirm_popup.call_deferred("set_size", UPGRADE_CONFIRM_POPUP_SIZE)
+
+
+func hide_department_upgrade_confirm_popup():
+	if department_upgrade_confirm_popup != null:
+		department_upgrade_confirm_popup.queue_free()
+		department_upgrade_confirm_popup = null
+	pending_department_upgrade_option = {}
+
+
+func _on_department_upgrade_confirmed():
+	var upgrade_id = str(pending_department_upgrade_option.get("id", ""))
+	hide_department_upgrade_confirm_popup()
+	_on_department_upgrade_selected(upgrade_id)
+
+
+func get_department_upgrade_description(option: Dictionary) -> String:
+	var explicit_description = str(option.get("description", "")).strip_edges()
+	if explicit_description != "":
+		return explicit_description
+	var option_type = str(option.get("type", ""))
+	var title = str(option.get("title", "vylepšenie"))
+	var upgrade_id = str(option.get("id", ""))
+	if option_type == "position_unlock" or upgrade_id.begins_with("position_unlock:"):
+		var position = str(option.get("position", upgrade_id.replace("position_unlock:", "")))
+		return "Odomkne pozíciu „%s“, takže do nej bude možné prijímať nových zamestnancov. Ak je k tejto pozícii naviazaný brigádnik, odomkne sa spolu s ňou." % position
+	if upgrade_id.begins_with("department_unlock:"):
+		var section = upgrade_id.replace("department_unlock:", "")
+		return "Odomkne oddelenie „%s“. Po odomknutí sa zobrazí v paneli oddelení a začnú sa používať jeho dostupné mechaniky, zamestnanci a vylepšenia." % section
+	if upgrade_id == "breakfast":
+		return "Zvýši úroveň raňajok. Vyššia úroveň zvyšuje podiel hostí, ktorí si objednajú raňajky pri nastavenej cene."
+	if upgrade_id == "dinner":
+		return "Zvýši úroveň večerí. Vyššia úroveň zvyšuje podiel hostí, ktorí si objednajú večeru pri nastavenej cene, ak už majú raňajky."
+	var effects = option.get("effects", [])
+	if effects is Array and not effects.is_empty():
+		var lines = PackedStringArray()
+		for effect in effects:
+			lines.append("- " + str(effect))
+		return "\n".join(lines)
+	return "Vylepšenie „%s“ upraví parametre daného oddelenia. Presný efekt bude postupne doplnený v popise vylepšenia." % title
 
 
 func _on_department_upgrade_selected(upgrade_id: String):
@@ -438,6 +774,7 @@ func _on_department_upgrade_selected(upgrade_id: String):
 		ui.hotel_manager.sync_generator_context()
 	if finance != null and finance.has_method("refresh_finances"):
 		finance.refresh_finances()
+	call_deferred("_refresh_section")
 	show_department_upgrade_popup()
 
 
@@ -450,7 +787,7 @@ func show_hire_employee_popup():
 	hire_employee_popup = PopupPanel.new()
 	hire_employee_popup.name = "HireEmployeePopup"
 	hire_employee_popup.unresizable = true
-	hire_employee_popup.add_theme_stylebox_override("panel", make_center_popup_style(SECTION_BUTTON_BORDER))
+	hire_employee_popup.add_theme_stylebox_override("panel", make_hire_center_popup_style())
 	ui.employees_screen.add_child(hire_employee_popup)
 
 	var content = VBoxContainer.new()
@@ -489,30 +826,348 @@ func show_hire_employee_popup():
 		for position in positions:
 			var button = Button.new()
 			var hire_cost = get_employee_hire_cost(str(position))
-			button.text = "%s - %s" % [get_position_display_name(str(position)).to_upper(), format_finance_money(hire_cost)]
+			button.text = "%s - %s" % [capitalize_first_letter(get_position_display_name(str(position))), format_finance_money(hire_cost)]
 			button.custom_minimum_size = Vector2(0, 34)
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.add_theme_font_size_override("font_size", 12)
-			ui.apply_button_style(button, Color(0.18, 0.18, 0.18), 4)
+			apply_blue_action_button_style(button, true)
 			button.disabled = not can_afford(hire_cost)
 			button.pressed.connect(Callable(self, "_on_hire_position_selected").bind(str(position)))
 			list.add_child(button)
 
-	content.add_child(create_center_popup_ok_button(Callable(self, "hide_hire_employee_popup")))
+	content.add_child(create_center_popup_ok_button(Callable(self, "hide_hire_employee_popup"), "blue"))
 	hire_employee_popup.popup_centered(get_center_popup_size())
 
 
 func hide_hire_employee_popup():
+	hide_promotion_popup()
 	if hire_employee_popup != null:
 		hire_employee_popup.queue_free()
 		hire_employee_popup = null
 
 
+func show_promotion_popup(position: String, candidates: Array):
+	hide_promotion_popup()
+	pending_hire_position_after_promotion = position
+	promotion_candidate_buttons = {}
+	selected_promotion_candidate = candidates[0].duplicate(true) if not candidates.is_empty() else {}
+	promotion_popup = PopupPanel.new()
+	promotion_popup.name = "PromotionPopup"
+	promotion_popup.unresizable = true
+	promotion_popup.add_theme_stylebox_override("panel", make_hire_center_popup_style())
+	ui.employees_screen.add_child(promotion_popup)
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(460, 0)
+	content.add_theme_constant_override("separation", 10)
+	promotion_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Interné povýšenie"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var question = Label.new()
+	question.text = "Na pozíciu „%s“ môžeš povýšiť niektorého z hotelových zamestnancov." % capitalize_first_letter(get_position_display_name(position))
+	question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	question.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(question)
+
+	var list = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	content.add_child(list)
+
+	for candidate in candidates:
+		var button = Button.new()
+		button.text = "%s - %s" % [str(candidate.get("name", "")), capitalize_first_letter(get_position_display_name(str(candidate.get("current_position", ""))))]
+		button.custom_minimum_size = Vector2(0, 34)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 12)
+		var key = get_promotion_candidate_key(candidate)
+		promotion_candidate_buttons[key] = button
+		button.pressed.connect(Callable(self, "_on_promotion_candidate_selected").bind(candidate.duplicate(true)))
+		list.add_child(button)
+	refresh_promotion_candidate_buttons()
+
+	var buttons = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	content.add_child(buttons)
+
+	var promote_button = Button.new()
+	promote_button.text = "Povýšiť"
+	promote_button.custom_minimum_size = Vector2(130, 34)
+	apply_blue_action_button_style(promote_button, true)
+	promote_button.pressed.connect(Callable(self, "_on_promotion_confirmed"))
+	buttons.add_child(promote_button)
+
+	var reject_button = Button.new()
+	reject_button.text = "Odmietnuť"
+	reject_button.custom_minimum_size = Vector2(130, 34)
+	apply_neutral_action_button_style(reject_button)
+	reject_button.pressed.connect(Callable(self, "_on_promotion_rejected"))
+	buttons.add_child(reject_button)
+
+	promotion_popup.popup_centered(Vector2i(500, 245))
+
+
+func _on_promotion_candidate_selected(candidate: Dictionary):
+	selected_promotion_candidate = candidate.duplicate(true)
+	refresh_promotion_candidate_buttons()
+
+
+func refresh_promotion_candidate_buttons():
+	var selected_key = get_promotion_candidate_key(selected_promotion_candidate)
+	for key in promotion_candidate_buttons.keys():
+		var button = promotion_candidate_buttons[key]
+		if key == selected_key:
+			apply_blue_action_button_style(button, true)
+		else:
+			apply_blue_action_button_style(button, false)
+
+
+func _on_promotion_confirmed():
+	if selected_promotion_candidate.is_empty() or ui.employees_manager == null or not ui.employees_manager.has_method("promote_employee"):
+		return
+	var result = ui.employees_manager.promote_employee(
+		str(selected_promotion_candidate.get("section", "")),
+		str(selected_promotion_candidate.get("employee_id", "")),
+		str(selected_promotion_candidate.get("target_section", active_section)),
+		str(selected_promotion_candidate.get("target_position", pending_hire_position_after_promotion))
+	)
+	if not bool(result.get("ok", false)):
+		push_warning(str(result.get("message", "Zamestnanca sa nepodarilo povýšiť.")))
+		return
+	hide_promotion_popup()
+	hide_hire_employee_popup()
+	call_deferred("_refresh_section")
+
+
+func _on_promotion_rejected():
+	var position = pending_hire_position_after_promotion
+	var prepaid_cost = pending_hire_paid_cost
+	hide_promotion_popup()
+	start_hiring_position_search(position, prepaid_cost)
+
+
+func hide_promotion_popup():
+	if promotion_popup != null:
+		promotion_popup.queue_free()
+		promotion_popup = null
+	pending_hire_position_after_promotion = ""
+	pending_hire_paid_cost = -1.0
+	selected_promotion_candidate = {}
+	promotion_candidate_buttons = {}
+
+
+func get_promotion_candidate_key(candidate: Dictionary) -> String:
+	return str(candidate.get("section", "")) + "|" + str(candidate.get("employee_id", ""))
+
+
+func get_promotion_candidates(position: String) -> Array:
+	if ui.employees_manager != null and ui.employees_manager.has_method("get_promotion_candidates"):
+		return ui.employees_manager.get_promotion_candidates(active_section, position)
+	return []
+
+
+func _on_safety_training_pressed():
+	show_safety_training_popup()
+
+
+func show_safety_training_popup():
+	hide_safety_training_popup()
+	safety_training_selected = {}
+	safety_training_popup = PopupPanel.new()
+	safety_training_popup.name = "SafetyTrainingPopup"
+	safety_training_popup.unresizable = true
+	safety_training_popup.add_theme_stylebox_override("panel", make_center_popup_style(SECTION_BUTTON_BORDER))
+	ui.employees_screen.add_child(safety_training_popup)
+
+	var content = VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	safety_training_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Školenie BOZP"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(scroll)
+
+	var list = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 5)
+	scroll.add_child(list)
+
+	var candidates = get_safety_training_candidates()
+	if candidates.is_empty():
+		var empty = Label.new()
+		empty.text = "Nie sú dostupní žiadni zamestnanci."
+		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty.add_theme_color_override("font_color", Color(0.9, 0.9, 0.86))
+		list.add_child(empty)
+	else:
+		add_safety_training_header(list)
+		for candidate in candidates:
+			list.add_child(create_safety_training_row(candidate))
+
+	safety_training_total_label = Label.new()
+	safety_training_total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	safety_training_total_label.add_theme_color_override("font_color", Color.WHITE)
+	safety_training_total_label.add_theme_font_size_override("font_size", 14)
+	content.add_child(safety_training_total_label)
+	update_safety_training_total()
+
+	var buttons = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	content.add_child(buttons)
+
+	var confirm_button = Button.new()
+	confirm_button.text = "Potvrdiť"
+	confirm_button.custom_minimum_size = Vector2(130, 34)
+	apply_green_action_button_style(confirm_button, true)
+	confirm_button.pressed.connect(Callable(self, "_on_safety_training_confirmed"))
+	buttons.add_child(confirm_button)
+
+	var close_button = Button.new()
+	close_button.text = "OK"
+	close_button.custom_minimum_size = Vector2(130, 34)
+	apply_neutral_action_button_style(close_button)
+	close_button.pressed.connect(Callable(self, "hide_safety_training_popup"))
+	buttons.add_child(close_button)
+
+	safety_training_popup.popup_centered(get_center_popup_size())
+
+
+func add_safety_training_header(list: VBoxContainer):
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	list.add_child(row)
+	add_safety_training_label(row, "", 32, Color(0.78, 0.95, 0.80))
+	add_safety_training_label(row, "Pozícia", 165, Color(0.78, 0.95, 0.80))
+	add_safety_training_label(row, "Meno", 160, Color(0.78, 0.95, 0.80))
+	add_safety_training_label(row, "Posledné školenie", 150, Color(0.78, 0.95, 0.80))
+
+
+func create_safety_training_row(candidate: Dictionary) -> HBoxContainer:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var checkbox = CheckBox.new()
+	checkbox.custom_minimum_size = Vector2(32, 26)
+	var key = get_safety_training_candidate_key(candidate)
+	checkbox.toggled.connect(Callable(self, "_on_safety_training_toggled").bind(key, candidate.duplicate(true)))
+	row.add_child(checkbox)
+	add_safety_training_label(row, get_position_display_name(str(candidate.get("position", ""))), 165, Color.WHITE)
+	add_safety_training_label(row, str(candidate.get("name", "")), 160, Color.WHITE)
+	add_safety_training_label(row, str(candidate.get("last_training", "-")), 150, Color.WHITE)
+	return row
+
+
+func add_safety_training_label(row: HBoxContainer, text: String, width: float, color: Color):
+	var label = Label.new()
+	label.text = text
+	label.custom_minimum_size = Vector2(width, 24)
+	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.add_theme_color_override("font_color", color)
+	row.add_child(label)
+
+
+func _on_safety_training_toggled(pressed: bool, key: String, candidate: Dictionary):
+	if pressed:
+		safety_training_selected[key] = candidate
+	else:
+		safety_training_selected.erase(key)
+	update_safety_training_total()
+
+
+func update_safety_training_total():
+	if safety_training_total_label == null:
+		return
+	var total = get_safety_training_cost(safety_training_selected.size())
+	safety_training_total_label.text = "Cena školenia: " + format_finance_money(total)
+
+
+func _on_safety_training_confirmed():
+	if ui.employees_manager == null or not ui.employees_manager.has_method("schedule_safety_training"):
+		return
+	var selected = []
+	for item in safety_training_selected.values():
+		selected.append({
+			"section": str(item.get("section", "")),
+			"employee_id": str(item.get("employee_id", ""))
+		})
+	var result = ui.employees_manager.schedule_safety_training(selected)
+	if not bool(result.get("ok", false)):
+		push_warning(str(result.get("message", "Školenie BOZP sa nepodarilo zapísať.")))
+		return
+	hide_safety_training_popup()
+	if "finance_content" in ui and ui.finance_content != null and ui.finance_content.has_method("refresh_finances"):
+		ui.finance_content.refresh_finances()
+	call_deferred("_refresh_section")
+
+
+func hide_safety_training_popup():
+	if safety_training_popup != null:
+		safety_training_popup.queue_free()
+		safety_training_popup = null
+	safety_training_selected = {}
+	safety_training_total_label = null
+
+
+func get_safety_training_candidates() -> Array:
+	if ui.employees_manager != null and ui.employees_manager.has_method("get_safety_training_candidates"):
+		return ui.employees_manager.get_safety_training_candidates()
+	return []
+
+
+func get_safety_training_cost(employee_count: int) -> float:
+	if ui.employees_manager != null and ui.employees_manager.has_method("calculate_safety_training_cost"):
+		return float(ui.employees_manager.calculate_safety_training_cost(employee_count))
+	return 0.0
+
+
+func get_safety_training_candidate_key(candidate: Dictionary) -> String:
+	return str(candidate.get("section", "")) + "|" + str(candidate.get("employee_id", ""))
+
+
 func _on_hire_position_selected(position: String):
+	var promotion_candidates = get_promotion_candidates(position)
+	if not promotion_candidates.is_empty():
+		var finance = ui.finance_content if "finance_content" in ui else null
+		if ui.employees_manager == null or not ui.employees_manager.has_method("pay_hire_opening_cost"):
+			return
+		var payment = ui.employees_manager.pay_hire_opening_cost(active_section, position, finance)
+		if not bool(payment.get("ok", false)):
+			push_warning(str(payment.get("message", "Pracovné miesto sa nepodarilo otvoriť.")))
+			return
+		pending_hire_paid_cost = float(payment.get("hire_cost", 0.0))
+		if finance != null and finance.has_method("refresh_finances"):
+			finance.refresh_finances()
+		show_promotion_popup(position, promotion_candidates)
+		return
+	start_hiring_position_search(position)
+
+
+func start_hiring_position_search(position: String, prepaid_hire_cost = -1.0):
 	if ui.employees_manager == null or not ui.employees_manager.has_method("hire_employee"):
 		return
 	var finance = ui.finance_content if "finance_content" in ui else null
-	var result = ui.employees_manager.hire_employee(active_section, position, finance)
+	var result = ui.employees_manager.hire_employee(active_section, position, finance, prepaid_hire_cost)
 	if not bool(result.get("ok", false)):
 		push_warning(str(result.get("message", "Zamestnanca sa nepodarilo prijať.")))
 		return
@@ -520,12 +1175,20 @@ func _on_hire_position_selected(position: String):
 	if finance != null and finance.has_method("refresh_finances"):
 		finance.refresh_finances()
 	call_deferred("_refresh_section")
+	if bool(result.get("candidate_ready", false)) and ui != null and ui.has_method("show_hiring_candidate"):
+		ui.show_hiring_candidate(result.get("candidate", {}))
 
 
 func get_hireable_positions(section: String) -> Array:
 	if ui.employees_manager != null and ui.employees_manager.has_method("get_hireable_positions"):
 		return ui.employees_manager.get_hireable_positions(section)
 	return []
+
+
+func get_unlocked_positions(section: String) -> Array:
+	if ui.employees_manager != null and ui.employees_manager.has_method("get_unlocked_positions"):
+		return ui.employees_manager.get_unlocked_positions(section)
+	return get_hireable_positions(section)
 
 
 func get_employee_hire_cost(position: String) -> float:
@@ -574,6 +1237,7 @@ func _sync_fixed_scroll(value: float):
 func _on_section_selected(section: String):
 	hide_department_upgrade_popup()
 	hide_hire_employee_popup()
+	hide_safety_training_popup()
 	active_section = section
 	ui.active_employee_section = section
 	call_deferred("_refresh_section")
@@ -599,9 +1263,7 @@ func populate_view():
 	var days = ui.employees_manager.get_schedule_days()
 	ui.employees_fixed_grid.columns = EMPLOYEE_FIXED_COLUMNS
 	ui.employees_days_grid.columns = max(days.size(), 1)
-	if active_section == "Housekeeping":
-		populate_section_table(days)
-	elif get_section_employees(active_section).size() > 0:
+	if get_unlocked_positions(active_section).size() > 0:
 		populate_section_table(days)
 	else:
 		populate_empty_section(days)
@@ -618,20 +1280,31 @@ func populate_empty_section(days: Array):
 
 
 func populate_section_table(days: Array):
+	var tables = filter_position_tables_for_unlocked(active_section, get_position_tables(active_section))
+	if tables.is_empty():
+		populate_empty_section(days)
+		return
 	add_month_fund_row(days)
-	var tables = get_position_tables(active_section)
 	for table_index in range(tables.size()):
 		var table = tables[table_index]
 		if table_index > 0:
 			add_table_separator(days)
 		var mode = str(table.get("mode", "day"))
 		var show_dates = bool(table.get("show_dates", table_index == 0))
-		add_table_header(days, str(table.get("title", "")), mode, show_dates)
+		if show_dates:
+			add_table_header(days, "", mode, true)
 		if bool(table.get("meal_row", false)):
 			add_meal_count_row(days, mode)
-		for row_config in get_workload_row_configs(table):
+		var workload_rows = get_workload_row_configs(table)
+		for row_config in workload_rows:
 			add_workload_row(days, str(row_config.get("label", "")), mode, str(row_config.get("kind", "default")))
-		for employee in get_employees_for_table(table):
+		if show_dates or bool(table.get("meal_row", false)) or not workload_rows.is_empty():
+			add_table_separator(days)
+		add_table_header(days, str(table.get("title", "")), mode, false)
+		var employees = get_employees_for_table(table)
+		if employees.is_empty():
+			add_unstaffed_position_row(table, days)
+		for employee in employees:
 			add_employee_row(employee, days, mode)
 	print("ui oddelenia debug: ", active_section, " tabuľka naplnená, dni: ", days.size())
 
@@ -647,7 +1320,8 @@ func populate_kitchen_table(days: Array):
 
 
 func add_table_header(days: Array, position_title = "", mode = "day", show_dates = true):
-	var headers = [position_title, "☺", "Fond"]
+	var title_text = "" if show_dates else position_title
+	var headers = [title_text, "☺", "Fond"]
 	var header_color = Color(0.92, 0.92, 0.92)
 	for i in range(headers.size()):
 		ui.add_grid_label(ui.employees_fixed_grid, headers[i], Vector2(EMPLOYEE_FIXED_WIDTHS[i], EMPLOYEE_ROW_HEIGHT), header_color, false, false, "", false, 12)
@@ -815,6 +1489,12 @@ func get_workload_cell_color(day: Dictionary, status: Dictionary, text: String, 
 
 
 func add_employee_row(employee: Dictionary, days: Array, mode = "day"):
+	if is_hiring_pending_row(employee):
+		add_hiring_pending_row(employee, days)
+		return
+	if is_promotion_ghost_row(employee):
+		add_promotion_ghost_row(employee, days, mode)
+		return
 	var employee_id = str(employee.get("id", ""))
 	add_employee_name_button(employee)
 	add_employee_satisfaction_cell(employee)
@@ -822,6 +1502,50 @@ func add_employee_row(employee: Dictionary, days: Array, mode = "day"):
 	ui.add_grid_label(ui.employees_fixed_grid, fund_text, Vector2(EMPLOYEE_FIXED_WIDTHS[2], EMPLOYEE_ROW_HEIGHT), get_employee_fixed_color(employee), true)
 	for day in days:
 		add_shift_day_cell(employee, day, mode)
+
+
+func add_hiring_pending_row(employee: Dictionary, days: Array):
+	var name = "hľadá sa"
+	if bool(employee.get("candidate_ready", false)):
+		name = "čaká na potvrdenie"
+	ui.add_grid_label(ui.employees_fixed_grid, name, Vector2(EMPLOYEE_FIXED_WIDTHS[0], EMPLOYEE_ROW_HEIGHT), Color(0.88, 0.88, 0.84), false, false, get_hiring_pending_tooltip(employee), false, 12)
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[1], EMPLOYEE_ROW_HEIGHT), Color(0.88, 0.88, 0.84), false)
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[2], EMPLOYEE_ROW_HEIGHT), Color(0.88, 0.88, 0.84), true)
+	for day in days:
+		ui.add_grid_label(ui.employees_days_grid, "", Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT), get_day_color(day), is_month_start(day))
+
+
+func is_hiring_pending_row(employee: Dictionary) -> bool:
+	return bool(employee.get("hiring_pending", false))
+
+
+func is_promotion_ghost_row(employee: Dictionary) -> bool:
+	return bool(employee.get("promotion_ghost", false))
+
+
+func add_promotion_ghost_row(employee: Dictionary, days: Array, mode = "day"):
+	ui.add_grid_label(ui.employees_fixed_grid, str(employee.get("name", "")), Vector2(EMPLOYEE_FIXED_WIDTHS[0], EMPLOYEE_ROW_HEIGHT), Color(0.74, 0.74, 0.74), false, false, "Zamestnanec bol v tomto mesiaci povýšený z tejto pozície.", false, 12)
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[1], EMPLOYEE_ROW_HEIGHT), Color(0.74, 0.74, 0.74), false)
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[2], EMPLOYEE_ROW_HEIGHT), Color(0.74, 0.74, 0.74), true)
+	for day in days:
+		add_shift_day_cell(employee, day, mode)
+
+
+func get_hiring_pending_tooltip(employee: Dictionary) -> String:
+	if bool(employee.get("candidate_ready", false)):
+		return "Kandidát je nájdený a čaká na potvrdenie."
+	var today = Datum.get_timestamp()
+	var ready = int(employee.get("search_ready_timestamp", today))
+	var days_left = max(0, int(ceil(float(ready - today) / float(SECONDS_PER_DAY))))
+	return "Hľadá sa zamestnanec. Ostáva približne " + str(days_left) + " dní."
+
+
+func add_unstaffed_position_row(table: Dictionary, days: Array):
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[0], EMPLOYEE_ROW_HEIGHT), Color(0.86, 0.86, 0.86), false, false, "", false, 12)
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[1], EMPLOYEE_ROW_HEIGHT), Color(0.86, 0.86, 0.86), false)
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[2], EMPLOYEE_ROW_HEIGHT), Color(0.86, 0.86, 0.86), true)
+	for day in days:
+		ui.add_grid_label(ui.employees_days_grid, "", Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT), get_day_color(day), is_month_start(day))
 
 
 func add_employee_name_button(employee: Dictionary):
@@ -1034,6 +1758,13 @@ func make_center_popup_style(border_color: Color) -> StyleBoxFlat:
 	return style
 
 
+func make_hire_center_popup_style() -> StyleBoxFlat:
+	var style = make_center_popup_style(HIRE_BUTTON_BORDER)
+	style.bg_color = Color(0.035, 0.055, 0.085, 0.99)
+	style.border_color = HIRE_BUTTON_BORDER
+	return style
+
+
 func get_center_popup_size() -> Vector2i:
 	var viewport_size = get_viewport().get_visible_rect().size
 	var max_width = max(viewport_size.x - 40.0, 320.0)
@@ -1043,15 +1774,15 @@ func get_center_popup_size() -> Vector2i:
 	return Vector2i(int(width), int(height))
 
 
-func create_center_popup_ok_button(callback: Callable) -> Button:
+func create_center_popup_ok_button(callback: Callable, style_kind: String = "green") -> Button:
 	var button = Button.new()
 	button.text = "OK"
 	button.custom_minimum_size = Vector2(120, 34)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	ui.apply_button_style(button, Color(0.07, 0.26, 0.14), 6)
-	button.add_theme_color_override("font_color", Color.WHITE)
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	if style_kind == "blue":
+		apply_blue_action_button_style(button, false)
+	else:
+		apply_green_action_button_style(button, false)
 	button.pressed.connect(callback)
 	return button
 
@@ -1110,7 +1841,7 @@ func apply_employee_wage_input(section: String, employee_id: String, wage_input:
 	if not bool(result.get("ok", false)):
 		push_warning(str(result.get("message", "Mzdu sa nepodarilo uložiť.")))
 		return
-	wage_input.text = "%.2f" % wage
+	wage_input.text = "%.2f" % float(result.get("wage", wage))
 	call_deferred("populate_view")
 
 
@@ -1267,23 +1998,23 @@ func add_shift_button(employee: Dictionary, day: Dictionary, slot = "", width = 
 	button.custom_minimum_size = Vector2(cell_width, EMPLOYEE_ROW_HEIGHT)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	button.size_flags_vertical = Control.SIZE_FILL
-	button.text = get_shift_text(active_section, str(employee.get("id", "")), timestamp, str(slot))
-	var has_night_shift = str(slot) == NIGHT_SHIFT_SLOT and button.text != ""
-	var resigned = is_employee_resigned(str(employee.get("id", "")))
+	var schedule_section = get_employee_schedule_section(employee)
+	button.text = get_shift_text(schedule_section, str(employee.get("id", "")), timestamp, str(slot))
+	var resigned = is_employee_resigned(str(employee.get("id", ""))) or is_promotion_ghost_row(employee)
 	button.add_theme_color_override("font_color", Color.BLACK)
 	button.add_theme_color_override("font_hover_color", Color.BLACK)
 	button.add_theme_color_override("font_focus_color", Color.BLACK)
 	button.add_theme_color_override("font_pressed_color", Color.BLACK)
 	var has_variable_options = has_regular_shift_options(str(employee.get("id", "")))
 	if is_brigadier_employee(str(employee.get("id", ""))):
-		button.tooltip_text = "Recepčný brigádnik: 4-7 h, poobede aj ☾ 12 h. Mesačný limit je 100 h." if active_section == "Recepcia" else "Brigádnik: zadaj 4-12 hodín. Mesačný limit je 100 hodín."
+		if active_section == "Recepcia":
+			button.tooltip_text = "Recepčný brigádnik: 4-7 h. Nočné 12 h zmeny odomkne nonstop recepcia." if not is_reception_night_shift_unlocked() else "Recepčný brigádnik: 4-7 h, poobede aj ☾ 12 h. Mesačný limit je 100 h."
+		else:
+			button.tooltip_text = "Brigádnik: zadaj 4-12 hodín. Mesačný limit je 100 hodín."
 	elif has_variable_options:
 		button.tooltip_text = "Vyber dĺžku zmeny."
-	if has_night_shift:
-		ui.apply_button_style(button, Color(0.78, 0.78, 0.78) if resigned else get_day_color(day), 0, month_start)
-	else:
-		ui.apply_button_style(button, Color(0.78, 0.78, 0.78) if resigned else get_day_color(day), 0, month_start)
-	if can_change_shift(timestamp) and not resigned:
+	ui.apply_button_style(button, get_shift_button_color(str(employee.get("id", "")), day, resigned), 0, month_start)
+	if can_change_shift(timestamp) and not resigned and not is_employee_sick_leave(str(employee.get("id", "")), timestamp):
 		if is_brigadier_employee(str(employee.get("id", ""))):
 			button.pressed.connect(Callable(self, "_on_brigadier_shift_pressed").bind(str(employee.get("id", "")), timestamp, str(slot), button))
 		elif has_variable_options:
@@ -1295,6 +2026,24 @@ func add_shift_button(employee: Dictionary, day: Dictionary, slot = "", width = 
 		button.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	var target_parent = ui.employees_days_grid if parent == null else parent
 	target_parent.add_child(button)
+
+
+func get_shift_button_color(employee_id: String, day: Dictionary, resigned: bool) -> Color:
+	if resigned:
+		return Color(0.78, 0.78, 0.78)
+	var timestamp = int(day["timestamp"])
+	if ui.employees_manager != null and ui.employees_manager.has_method("is_paid_vacation_overridden"):
+		if bool(ui.employees_manager.is_paid_vacation_overridden(active_section, employee_id, timestamp)):
+			return Color(0.92, 0.48, 0.48)
+	return get_day_color(day)
+
+
+func get_employee_schedule_section(employee: Dictionary) -> String:
+	return str(employee.get("schedule_section", active_section))
+
+
+func is_employee_sick_leave(employee_id: String, timestamp: int) -> bool:
+	return ui.employees_manager != null and ui.employees_manager.has_method("is_sick_leave_request") and bool(ui.employees_manager.is_sick_leave_request(active_section, employee_id, timestamp))
 
 
 func _on_shift_pressed(employee_id: String, timestamp: int, slot = ""):
@@ -1477,10 +2226,16 @@ func get_brigadier_hour_options() -> Array:
 		if slot == "am":
 			return [4, 5, 6, 7]
 		if slot == "pm":
-			return [4, 5, 6, 7, 12]
+			return [4, 5, 6, 7, 12] if is_reception_night_shift_unlocked() else [4, 5, 6, 7]
 		if slot == NIGHT_SHIFT_SLOT:
-			return [12]
+			return [12] if is_reception_night_shift_unlocked() else []
 	return [4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+
+func is_reception_night_shift_unlocked() -> bool:
+	if ui != null and "departments_manager" in ui and ui.departments_manager != null and ui.departments_manager.has_method("is_reception_night_shift_unlocked"):
+		return bool(ui.departments_manager.is_reception_night_shift_unlocked())
+	return false
 
 
 func get_brigadier_hour_option_text(hours: float) -> String:
@@ -1628,6 +2383,50 @@ func add_table_separator(days: Array):
 func add_empty_day_cells(days: Array):
 	for day in days:
 		ui.add_grid_label(ui.employees_days_grid, "", Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT), get_day_color(day), is_month_start(day))
+
+
+func filter_position_tables_for_unlocked(section: String, tables: Array) -> Array:
+	var unlocked = get_unlocked_positions(section)
+	if unlocked.is_empty():
+		return []
+	var filtered = []
+	var filtered_source_indices = []
+	var first_context_index = -1
+	for index in range(tables.size()):
+		var table = tables[index]
+		if not (table is Dictionary):
+			continue
+		if first_context_index == -1:
+			var has_context = bool(table.get("show_dates", false)) or bool(table.get("meal_row", false)) or not get_workload_row_configs(table).is_empty()
+			if has_context:
+				first_context_index = index
+		var positions = table.get("positions", [])
+		if not (positions is Array) or positions.is_empty():
+			continue
+		var visible = false
+		for position in positions:
+			if unlocked.has(str(position)):
+				visible = true
+				break
+		if visible:
+			filtered.append(table.duplicate(true))
+			filtered_source_indices.append(index)
+	if filtered.is_empty():
+		return []
+	var first_table = filtered[0]
+	first_table["show_dates"] = true
+	if first_context_index != -1 and first_context_index != int(filtered_source_indices[0]):
+		var context_table = tables[first_context_index]
+		if bool(context_table.get("meal_row", false)):
+			first_table["meal_row"] = true
+		var context_rows = get_workload_row_configs(context_table)
+		if not context_rows.is_empty():
+			var merged_rows = []
+			merged_rows.append_array(context_rows)
+			merged_rows.append_array(get_workload_row_configs(first_table))
+			first_table["workload_rows"] = merged_rows
+	filtered[0] = first_table
+	return filtered
 
 
 func get_position_tables(section: String) -> Array:
@@ -1817,7 +2616,18 @@ func get_section_table_title(section: String) -> String:
 
 
 func get_section_employees(section: String) -> Array:
-	return ui.employees_manager.get_employees(section) if ui.employees_manager != null else []
+	if ui.employees_manager == null:
+		return []
+	var employees = ui.employees_manager.get_employees(section).duplicate(true)
+	if ui.employees_manager.has_method("get_promotion_ghosts"):
+		for ghost in ui.employees_manager.get_promotion_ghosts(section):
+			if ghost is Dictionary:
+				employees.append(ghost)
+	if ui.employees_manager.has_method("get_hiring_searches"):
+		for job in ui.employees_manager.get_hiring_searches(section):
+			if job is Dictionary:
+				employees.append(job)
+	return employees
 
 
 func is_half_day_section(section: String) -> bool:

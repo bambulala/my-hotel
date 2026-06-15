@@ -1,19 +1,9 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://financie.gd" id="1_financie"]
 [ext_resource type="Script" path="res://ui_financie.gd" id="2_ui_financie"]
 
-[node name="Financie" type="Control"]
+[node name="UiFinancie" type="Control"]
 layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-script = ExtResource("1_financie")
-
-[node name="UiFinancie" type="Control" parent="."]
-layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
