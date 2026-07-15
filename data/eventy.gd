@@ -90,7 +90,7 @@ func force_debug_random_expense(amount: float = 100.0):
 		"debug_random_expense_" + str(Time.get_ticks_usec()),
 		"Náhodná udalosť",
 		"Nečakaný výdaj " + format_money(rounded) + ".",
-		[{"target": "finance", "operation": "random_expense", "amount": rounded}]
+		[{"target": "finance", "operation": "random_expense", "amount": rounded, "label": "Debug event"}]
 	))
 
 
@@ -160,7 +160,8 @@ func apply_finance_effect(operation: String, effect: Dictionary) -> Dictionary:
 		"random_expense":
 			if finance.has_method("add_random_expense"):
 				var amount = round_money(float(effect.get("amount", effect.get("value", 0.0))))
-				finance.add_random_expense(amount)
+				var label = str(effect.get("label", effect.get("source", "Event")))
+				finance.add_random_expense(amount, label)
 				return {"ok": true, "message": "Náhodný výdaj " + format_money(amount), "amount": amount}
 		"external_revenue":
 			if finance.has_method("add_external_revenue"):

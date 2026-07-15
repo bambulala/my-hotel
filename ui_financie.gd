@@ -19,6 +19,7 @@ const FINANCE_PINK_SOFT = Color(1.0, 0.55, 0.78)
 const FINANCE_DARK = Color(0.05, 0.08, 0.10)
 const FINANCE_DARK_PANEL = Color(0.08, 0.11, 0.14)
 const WARNING_RED = Color(0.95, 0.24, 0.24)
+const FINANCE_TABLE_CELL_ALPHA = 0.72
 
 var finance
 var room_price_step = 2
@@ -61,6 +62,15 @@ const CENTER_POPUP_MAX_SIZE = Vector2i(760, 560)
 
 func setup(finance_manager):
 	finance = finance_manager
+
+
+func get_ui_root():
+	var current = get_parent()
+	while current != null:
+		if current.has_method("guard_modal_popup") and current.has_method("allow_modal_popup_close"):
+			return current
+		current = current.get_parent()
+	return get_node_or_null("/root/HotelManagement/UI")
 
 
 func build_ui():
@@ -186,7 +196,7 @@ func build_archive_button_cell(parent: Node):
 	holder.custom_minimum_size = Vector2(LABEL_COL_WIDTH, HEADER_HEIGHT)
 	holder.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var style = StyleBoxFlat.new()
-	style.bg_color = HEADER_COLOR
+	style.bg_color = get_finance_table_cell_color(HEADER_COLOR)
 	style.border_color = Color.BLACK
 	style.set_border_width_all(1)
 	style.border_width_right = 3
@@ -680,6 +690,7 @@ func build_detail_view():
 func build_meal_price_error_dialog():
 	meal_price_error_dialog = AcceptDialog.new()
 	meal_price_error_dialog.ok_button_text = "OK"
+	meal_price_error_dialog.exclusive = true
 	add_child(meal_price_error_dialog)
 	apply_warning_dialog_style(meal_price_error_dialog)
 
@@ -687,6 +698,8 @@ func build_meal_price_error_dialog():
 func refresh_finances(month_data: Array, current_balance: float):
 	all_month_data = month_data.duplicate(true)
 	update_selected_finance_year()
+	if not all_month_data.is_empty() and selected_finance_year != int(all_month_data[0].get("year", selected_finance_year)):
+		all_month_data = load_finance_year_data(selected_finance_year)
 	update_archive_button()
 	clear_container(header_grid)
 	clear_container(label_grid)
@@ -697,9 +710,11 @@ func refresh_finances(month_data: Array, current_balance: float):
 	populate_finance_table(get_month_data_for_year(selected_finance_year))
 	call_deferred("update_table_scrollbar")
 
-
 func update_selected_finance_year():
-	available_years = get_available_finance_years(all_month_data)
+	if finance != null and finance.has_method("get_available_finance_years"):
+		available_years = finance.get_available_finance_years()
+	else:
+		available_years = get_available_finance_years(all_month_data)
 	if available_years.is_empty():
 		selected_finance_year = 0
 		latest_finance_year = 0
@@ -710,7 +725,6 @@ func update_selected_finance_year():
 	elif latest_finance_year != 0 and selected_finance_year == latest_finance_year and newest_year != latest_finance_year:
 		selected_finance_year = newest_year
 	latest_finance_year = newest_year
-
 
 func get_available_finance_years(month_data: Array) -> Array:
 	var years = []
@@ -740,6 +754,7 @@ func update_archive_button():
 
 func _on_archive_year_selected(year_id: int):
 	selected_finance_year = year_id
+	all_month_data = load_finance_year_data(selected_finance_year)
 	update_archive_button()
 	clear_container(header_grid)
 	clear_container(label_grid)
@@ -747,6 +762,10 @@ func _on_archive_year_selected(year_id: int):
 	populate_finance_table(get_month_data_for_year(selected_finance_year))
 	call_deferred("update_table_scrollbar")
 
+func load_finance_year_data(year: int) -> Array:
+	if finance != null and finance.has_method("build_finance_data_for_year"):
+		return finance.build_finance_data_for_year(year)
+	return all_month_data.duplicate(true)
 
 func get_month_data_for_year(year: int) -> Array:
 	var result = []
@@ -801,13 +820,14 @@ func populate_finance_table(month_data: Array):
 		table_data.append(build_year_summary_data(table_data))
 	header_grid.columns = max(table_data.size(), 1)
 	values_grid.columns = max(table_data.size(), 1)
-	add_cell_to_parent(label_grid, "Zostatok", Vector2(LABEL_COL_WIDTH, ROW_HEIGHT), NEUTRAL_COLOR, HORIZONTAL_ALIGNMENT_LEFT, true, false, true, false, Color.BLACK, get_finance_row_tooltip("opening_balance"))
+	add_cell_to_parent(label_grid, "Zostatok", Vector2(LABEL_COL_WIDTH, ROW_HEIGHT), NEUTRAL_COLOR, HORIZONTAL_ALIGNMENT_LEFT, true, false, true, false, Color.BLACK, get_finance_row_description("opening_balance"))
 	for data in table_data:
 		var is_summary = bool(data.get("summary", false))
 		var header_color = YEAR_SUMMARY_COLOR if is_summary else HEADER_COLOR
 		var balance_color = YEAR_SUMMARY_COLOR if is_summary else NEUTRAL_COLOR
 		add_cell_to_parent(header_grid, get_finance_column_header(data), Vector2(MONTH_COL_WIDTH, HEADER_HEIGHT), header_color, HORIZONTAL_ALIGNMENT_CENTER, true, false, false, true)
-		add_cell_to_parent(values_grid, finance.format_money(float(data["opening_balance"])), Vector2(MONTH_COL_WIDTH, ROW_HEIGHT), balance_color, HORIZONTAL_ALIGNMENT_CENTER)
+		var opening_cell = add_cell_to_parent(values_grid, finance.format_money(float(data["opening_balance"])), Vector2(MONTH_COL_WIDTH, ROW_HEIGHT), balance_color, HORIZONTAL_ALIGNMENT_CENTER)
+		attach_finance_value_tooltip(opening_cell, "opening_balance", data)
 	add_money_row("Tržba z ubytovania", "income_accommodation", table_data, INCOME_COLOR)
 	add_money_row("Tržba externí", "income_external", table_data, INCOME_COLOR)
 	add_money_row("Pôžičky a dotácie", "loans_and_grants", table_data, INCOME_COLOR)
@@ -833,26 +853,45 @@ func is_year_closed(year_data: Array) -> bool:
 	return false
 
 
-func add_money_row(label: String, key: String, month_data: Array, color: Color, negative = false, strong_top = false, font_color = Color.BLACK):
-	add_cell_to_parent(label_grid, label, Vector2(LABEL_COL_WIDTH, ROW_HEIGHT), color, HORIZONTAL_ALIGNMENT_LEFT, true, strong_top, true, false, Color.BLACK, get_finance_row_tooltip(key))
+func add_money_row(label: String, key: String, month_data: Array, row_color: Color, negative = false, strong_top = false, font_color = Color.BLACK):
+	add_cell_to_parent(label_grid, label, Vector2(LABEL_COL_WIDTH, ROW_HEIGHT), row_color, HORIZONTAL_ALIGNMENT_LEFT, true, strong_top, true, false, Color.BLACK, get_finance_row_description(key))
 	for data in month_data:
 		var value = float(data.get(key, 0.0))
 		var display_value = -abs(value) if negative and value != 0.0 else value
-		var cell_color = color
+		var cell_color = row_color
 		if key == "net_profit":
 			cell_color = PROFIT_COLOR if value >= 0.0 else LOSS_COLOR
 		elif bool(data.get("summary", false)):
 			cell_color = YEAR_SUMMARY_COLOR
-		add_cell_to_parent(values_grid, finance.format_money(display_value), Vector2(MONTH_COL_WIDTH, ROW_HEIGHT), cell_color, HORIZONTAL_ALIGNMENT_CENTER, false, strong_top, false, false, font_color)
+		var value_cell = add_cell_to_parent(values_grid, finance.format_money(display_value), Vector2(MONTH_COL_WIDTH, ROW_HEIGHT), cell_color, HORIZONTAL_ALIGNMENT_CENTER, false, strong_top, false, false, font_color)
+		attach_finance_value_tooltip(value_cell, key, data)
 
 
-func get_finance_row_tooltip(key: String) -> String:
-	if finance != null and finance.has_method("get_finance_row_tooltip"):
-		return finance.get_finance_row_tooltip(key)
+func get_finance_row_description(key: String) -> String:
+	if finance != null and finance.has_method("get_finance_row_description"):
+		return finance.get_finance_row_description(key)
 	return ""
 
 
-func add_cell_to_parent(parent: Node, text: String, min_size: Vector2, bg_color: Color, alignment: HorizontalAlignment, header = false, strong_top = false, thick_right = false, thick_bottom = false, font_color = Color.BLACK, tooltip = ""):
+func attach_finance_value_tooltip(cell: Control, key: String, data: Dictionary):
+	if cell == null or finance == null or bool(data.get("summary", false)):
+		return
+	var year = int(data.get("year", 0))
+	var month = int(data.get("month", 0))
+	if year <= 0 or month <= 0:
+		return
+	cell.mouse_filter = Control.MOUSE_FILTER_PASS
+	cell.tooltip_text = ""
+	cell.mouse_entered.connect(_on_finance_value_cell_hovered.bind(cell, key, year, month))
+
+
+func _on_finance_value_cell_hovered(cell: Control, key: String, year: int, month: int):
+	if cell == null or finance == null or not finance.has_method("get_finance_row_cell_tooltip"):
+		return
+	cell.tooltip_text = finance.get_finance_row_cell_tooltip(key, year, month)
+
+
+func add_cell_to_parent(parent: Node, text: String, min_size: Vector2, bg_color: Color, alignment: HorizontalAlignment, header = false, strong_top = false, thick_right = false, thick_bottom = false, font_color = Color.BLACK, tooltip = "") -> Label:
 	var label = Label.new()
 	label.text = text
 	label.tooltip_text = str(tooltip)
@@ -865,7 +904,7 @@ func add_cell_to_parent(parent: Node, text: String, min_size: Vector2, bg_color:
 	if header:
 		label.add_theme_font_size_override("font_size", 13)
 	var style = StyleBoxFlat.new()
-	style.bg_color = bg_color
+	style.bg_color = get_finance_table_cell_color(bg_color)
 	style.border_color = Color.BLACK if strong_top or thick_right or thick_bottom else Color(0.62, 0.62, 0.62)
 	style.set_border_width_all(1)
 	if strong_top:
@@ -876,6 +915,22 @@ func add_cell_to_parent(parent: Node, text: String, min_size: Vector2, bg_color:
 		style.border_width_bottom = 3
 	label.add_theme_stylebox_override("normal", style)
 	parent.add_child(label)
+	return label
+
+
+func get_finance_table_cell_color(cell_color: Color) -> Color:
+	if not should_use_finance_table_transparency():
+		return cell_color
+	var result = cell_color
+	result.a = min(result.a, FINANCE_TABLE_CELL_ALPHA)
+	return result
+
+
+func should_use_finance_table_transparency() -> bool:
+	var ui_root = get_ui_root()
+	if ui_root != null and ui_root.has_method("has_active_finance_background"):
+		return bool(ui_root.has_active_finance_background())
+	return false
 
 
 func _sync_header_scroll(value: float):
@@ -925,6 +980,7 @@ func show_detail_view(title: String):
 	finance_detail_popup = PopupPanel.new()
 	finance_detail_popup.name = "FinanceDetailPopup"
 	finance_detail_popup.unresizable = true
+	finance_detail_popup.exclusive = true
 	finance_detail_popup.add_theme_stylebox_override("panel", make_finance_center_popup_style())
 	add_child(finance_detail_popup)
 
@@ -964,6 +1020,9 @@ func show_detail_view(title: String):
 
 	popup_layout.add_child(create_finance_popup_ok_button())
 	finance_detail_popup.popup_centered(get_center_popup_size())
+	var ui_root = get_ui_root()
+	if ui_root != null and ui_root.has_method("guard_modal_popup"):
+		ui_root.guard_modal_popup(finance_detail_popup)
 
 
 func refresh_current_detail():
@@ -1101,6 +1160,7 @@ func show_finance_confirmation(title_text: String, message: String):
 	confirmation_dialog = PopupPanel.new()
 	confirmation_dialog.name = "FinanceConfirmationPopup"
 	confirmation_dialog.unresizable = true
+	confirmation_dialog.exclusive = true
 	confirmation_dialog.add_theme_stylebox_override("panel", make_finance_center_popup_style())
 	add_child(confirmation_dialog)
 
@@ -1147,6 +1207,9 @@ func show_finance_confirmation(title_text: String, message: String):
 	confirmation_dialog.popup_centered(popup_size)
 	confirmation_dialog.size = popup_size
 	confirmation_dialog.call_deferred("set_size", popup_size)
+	var ui_root = get_ui_root()
+	if ui_root != null and ui_root.has_method("guard_modal_popup"):
+		ui_root.guard_modal_popup(confirmation_dialog)
 
 
 func apply_finance_confirmation_button_style(button: Button, primary: bool):
@@ -1163,6 +1226,9 @@ func apply_finance_confirmation_button_style(button: Button, primary: bool):
 
 func hide_finance_confirmation():
 	if confirmation_dialog != null:
+		var ui_root = get_ui_root()
+		if ui_root != null and ui_root.has_method("allow_modal_popup_close"):
+			ui_root.allow_modal_popup_close(confirmation_dialog)
 		confirmation_dialog.queue_free()
 		confirmation_dialog = null
 
@@ -1211,6 +1277,9 @@ func show_finance_view():
 
 func hide_finance_detail_popup():
 	if finance_detail_popup != null:
+		var ui_root = get_ui_root()
+		if ui_root != null and ui_root.has_method("allow_modal_popup_close"):
+			ui_root.allow_modal_popup_close(finance_detail_popup)
 		finance_detail_popup.queue_free()
 		finance_detail_popup = null
 	clear_price_control_refs()
@@ -1223,6 +1292,14 @@ func clear_price_control_refs():
 	dinner_recommended_label = null
 	room_price_slider = null
 	room_price_label = null
+
+
+func has_blocking_popup_open() -> bool:
+	return is_popup_open(finance_detail_popup) or is_popup_open(confirmation_dialog) or is_popup_open(meal_price_error_dialog)
+
+
+func is_popup_open(popup) -> bool:
+	return popup != null and is_instance_valid(popup) and bool(popup.visible)
 
 
 func clear_container(container: Node):

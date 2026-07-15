@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://cplr0qusfcbi8"
+
+[deps]
+
+files=["res://data/vylepsenia/Upgrades MyHotel - Iné.Parent/s.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.Typ.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.Názov.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.en.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.Cena.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.Efekty.translation"]
+
+source_file="res://data/vylepsenia/Upgrades MyHotel - Iné.csv"
+dest_files=["res://data/vylepsenia/Upgrades MyHotel - Iné.Parent/s.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.Typ.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.Názov.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.en.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.Cena.translation", "res://data/vylepsenia/Upgrades MyHotel - Iné.Efekty.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

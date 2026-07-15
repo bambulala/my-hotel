@@ -12,6 +12,9 @@
 [ext_resource type="Script" path="res://data/eventy.gd" id="11_eventy"]
 [ext_resource type="Script" path="res://financie.gd" id="12_financie"]
 [ext_resource type="Script" path="res://data/ekonomika.gd" id="13_ekonomika"]
+[ext_resource type="Script" path="res://data/vylepsenia.gd" id="14_vylepsenia"]
+[ext_resource type="Script" path="res://data/dennik.gd" id="15_dennik"]
+[ext_resource type="Script" path="res://data/priradovanie_zmien.gd" id="16_priradovanie_zmien"]
 
 [node name="HotelManagement" type="Node" unique_id=567974692]
 script = ExtResource("1_hjng0")
@@ -27,6 +30,12 @@ script = ExtResource("7_izby")
 
 [node name="Oddelenia" parent="." instance=ExtResource("10_oddelenia")]
 
+[node name="Vylepsenia" type="Node" parent="."]
+script = ExtResource("14_vylepsenia")
+
+[node name="PriradovanieZmien" type="Node" parent="."]
+script = ExtResource("16_priradovanie_zmien")
+
 [node name="Hodnotenia" type="Node" parent="."]
 script = ExtResource("6_hodnotenia")
 
@@ -38,6 +47,9 @@ script = ExtResource("12_financie")
 
 [node name="Ekonomika" type="Node" parent="."]
 script = ExtResource("13_ekonomika")
+
+[node name="Dennik" type="Node" parent="."]
+script = ExtResource("15_dennik")
 
 [node name="Eventy" type="Node" parent="."]
 script = ExtResource("11_eventy")

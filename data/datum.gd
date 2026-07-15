@@ -33,7 +33,7 @@ func get_date_string():
 
 
 func create_date(year, month, day):
-	var dict = {
+	var date_dict = {
 		"year": year,
 		"month": month,
 		"day": day,
@@ -41,7 +41,7 @@ func create_date(year, month, day):
 		"minute": 0,
 		"second": 0
 	}
-	return Time.get_unix_time_from_datetime_dict(dict)
+	return Time.get_unix_time_from_datetime_dict(date_dict)
 
 
 func update_year_special_days():

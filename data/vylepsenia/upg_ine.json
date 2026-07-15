@@ -1,0 +1,124 @@
+[
+	{
+		"id": "1",
+		"department": "Iné",
+		"parents": [],
+		"sequence": "1",
+		"title": "Odomknúť Housekeeping",
+		"cost": {
+			"category": "B",
+			"base": 100.0
+		},
+		"effects": [
+			{
+				"target": "departments",
+				"type": "unlock_department",
+				"section": "Housekeeping"
+			},
+			{
+				"target": "rooms",
+				"type": "price_bonus_flat",
+				"value": 3.0
+			}
+		],
+		"description": "Odomkne oddelenie Housekeeping a pridá +3 € k cene ubytovania."
+	},
+	{
+		"id": "2",
+		"department": "Iné",
+		"parents": ["1"],
+		"sequence": "2",
+		"title": "Odomknúť Recepciu",
+		"cost": {
+			"category": "B",
+			"base": 0.0
+		},
+		"effects": [
+			{
+				"target": "departments",
+				"type": "unlock_department",
+				"section": "Recepcia"
+			}
+		],
+		"description": "Odomkne oddelenie Recepcia."
+	},
+	{
+		"id": "3",
+		"department": "Iné",
+		"parents": ["1"],
+		"sequence": "3",
+		"title": "Odomknúť Kuchyňu",
+		"cost": {
+			"category": "B",
+			"base": 0.0
+		},
+		"effects": [
+			{
+				"target": "departments",
+				"type": "unlock_department",
+				"section": "Kuchyňa"
+			}
+		],
+		"description": "Odomkne oddelenie Kuchyňa."
+	},
+	{
+		"id": "4",
+		"department": "Iné",
+		"parents": ["1"],
+		"sequence": "4",
+		"title": "Odomknúť Reštauráciu",
+		"cost": {
+			"category": "B",
+			"base": 0.0
+		},
+		"effects": [
+			{
+				"target": "departments",
+				"type": "unlock_department",
+				"section": "Reštaurácia a bar"
+			}
+		],
+		"description": "Odomkne oddelenie Reštaurácia a bar."
+	},
+	{
+		"id": "5",
+		"department": "Iné",
+		"parents": ["1"],
+		"sequence": "5",
+		"title": "Odomknúť Prevádzku",
+		"cost": {
+			"category": "B",
+			"base": 0.0
+		},
+		"effects": [
+			{
+				"target": "departments",
+				"type": "unlock_department",
+				"section": "Prevádzka a údržba"
+			}
+		],
+		"description": "Odomkne oddelenie Prevádzka a údržba."
+	},
+	{
+		"id": "6",
+		"department": "Iné",
+		"parents": ["1"],
+		"sequence": "6",
+		"title": "Odomknúť Wellness",
+		"cost": {
+			"category": "B",
+			"base": 0.0
+		},
+		"requirements": {
+			"manual_lock_reason": "Wellness bude dostupný neskôr."
+		},
+		"effects": [
+			{
+				"target": "departments",
+				"type": "unlock_department",
+				"section": "Wellness"
+			}
+		],
+		"description": "Odomkne oddelenie Wellness."
+	}
+]

@@ -29,14 +29,16 @@ func load_review_settings():
 	review_rating_shift = float(review_settings.get("upgrade_rating_shift", 0.0))
 
 
-func maybe_create_guest_review(reservation: Dictionary, has_requirements: bool, requirements_fulfilled: bool, extra_rating_bonus = 0.0) -> bool:
+func maybe_create_guest_review(reservation: Dictionary, has_requirements: bool, requirements_fulfilled: bool, extra_rating_bonus = 0.0, extra_review_chance_bonus = 0.0) -> bool:
 	if reservation.has("review"):
 		return bool(reservation.get("review", {}).get("left", false))
-	if randf() > get_review_chance():
+	var review_chance = clamp(get_review_chance() + float(extra_review_chance_bonus), 0.0, 1.0)
+	if randf() > review_chance:
 		reservation["review"] = {
 			"left": false,
 			"group": get_review_group_name(has_requirements, requirements_fulfilled),
-			"requirements_fulfilled": requirements_fulfilled
+			"requirements_fulfilled": requirements_fulfilled,
+			"review_chance": review_chance
 		}
 		return false
 	var rating = generate_guest_review_rating(has_requirements, requirements_fulfilled, float(extra_rating_bonus))
@@ -44,7 +46,9 @@ func maybe_create_guest_review(reservation: Dictionary, has_requirements: bool, 
 		"left": true,
 		"rating": rating,
 		"group": get_review_group_name(has_requirements, requirements_fulfilled),
-		"requirements_fulfilled": requirements_fulfilled
+		"requirements_fulfilled": requirements_fulfilled,
+		"review_chance": review_chance,
+		"extra_rating_bonus": float(extra_rating_bonus)
 	}
 	print("hodnotenia debug: recenzia rezervacie #", reservation.get("id", "?"), ": ", format_rating_value(rating), " (", reservation["review"]["group"], ")")
 	return true
@@ -103,6 +107,19 @@ func generate_guest_review_rating(has_requirements: bool, requirements_fulfilled
 
 func get_review_chance() -> float:
 	return clamp(float(review_settings.get("review_chance", 0.2)), 0.0, 1.0)
+
+
+func apply_upgrade_effect(effect: Dictionary):
+	var effect_type = str(effect.get("type", ""))
+	match effect_type:
+		"review_rating_shift_delta":
+			review_rating_shift = clamp(review_rating_shift + float(effect.get("value", 0.0)), 0.0, 5.0)
+			print("hodnotenia debug: bonus hodnotení ", "%.3f" % review_rating_shift)
+		"review_chance_delta":
+			review_settings["review_chance"] = clamp(get_review_chance() + float(effect.get("value", 0.0)), 0.0, 1.0)
+			print("hodnotenia debug: šanca recenzie ", str(get_review_chance()))
+		_:
+			print("hodnotenia debug: efekt vylepšenia zatiaľ nemá handler: ", effect)
 
 
 func get_review_group_settings(group_key: String) -> Dictionary:

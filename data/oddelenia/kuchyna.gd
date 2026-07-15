@@ -9,6 +9,7 @@ const DEFAULT_HELPER_BREAKFAST_MINUTES = 20.0
 const DEFAULT_HELPER_DINNER_MINUTES = 40.0
 const DEFAULT_HELPER_BREAKFAST_SPEED_COEFFICIENT = 1.0
 const DEFAULT_HELPER_DINNER_SPEED_COEFFICIENT = 1.0
+const MIN_MEAL_WORKLOAD_MINUTES = 0.0
 const COOK_WORKLOAD_POSITIONS = ["šéfkuchár", "kuchár", "brigádnik kuchyne"]
 const HELPER_WORKLOAD_POSITIONS = ["pomocná sila", "brigádnik pomocnej sily"]
 const MEAL_UPGRADE_MAX_LEVEL = 12
@@ -78,7 +79,9 @@ func buy_upgrade(upgrade_id: String, finance_manager) -> Dictionary:
 		return {"ok": false, "message": "Vylepšenie je už na maxime."}
 	if finance_manager == null or not finance_manager.has_method("pay_investment"):
 		return {"ok": false, "message": "Financie nie sú dostupné."}
-	if not bool(finance_manager.pay_investment(MEAL_UPGRADE_COST)):
+	var upgrade_title = "UPG VEČERE" if meal_id == "dinner" else "UPG RAŇAJKY"
+	upgrade_title += " " + str(get_meal_upgrade_level(meal_id) + 1)
+	if not bool(finance_manager.pay_investment(MEAL_UPGRADE_COST, "Vylepšenie kuchyne: " + upgrade_title)):
 		return {"ok": false, "message": "Nedostatok peňazí."}
 	if meal_id == "dinner":
 		dinner_upgrade_level += 1
@@ -91,7 +94,17 @@ func set_reservations(source_reservations: Array):
 	reservations = source_reservations
 
 
+func get_daily_aggregate(timestamp: int) -> Dictionary:
+	var source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
+	if source != null and source.has_method("get_daily_reservation_aggregate"):
+		return source.get_daily_reservation_aggregate(timestamp)
+	return {}
+
+
 func get_meal_counts(timestamp: int) -> Dictionary:
+	var aggregate = get_daily_aggregate(timestamp)
+	if not aggregate.is_empty():
+		return {"breakfast": int(aggregate.get("breakfast", 0)), "dinner": int(aggregate.get("dinner", 0))}
 	var breakfast_count = 0
 	var dinner_count = 0
 	for reservation in reservations:
@@ -184,7 +197,7 @@ func calculate_scaled_meal_time_hours(meal_count: float, base_minutes: float, sp
 	if meal_count <= 0.0:
 		return 0.0
 	var safe_speed = max(speed_coefficient, 0.01)
-	return (base_minutes * pow(meal_count, 0.9) / safe_speed) / 60.0
+	return (clamp_workload_minutes(base_minutes) * pow(meal_count, 0.9) / safe_speed) / 60.0
 
 
 func get_scheduled_hours_for_row(timestamp: int, row_type: String) -> float:
@@ -220,22 +233,25 @@ func format_hours(hours: float) -> String:
 	return "%.1f" % rounded
 
 
+func clamp_workload_minutes(value: float) -> float:
+	return max(value, MIN_MEAL_WORKLOAD_MINUTES)
+
 func apply_upgrade_effect(effect: Dictionary):
 	var effect_type = str(effect.get("type", ""))
 	var value = float(effect.get("value", 0.0))
 	match effect_type:
 		"cook_breakfast_minutes_set":
-			cook_breakfast_minutes = max(value, 0.0)
+			cook_breakfast_minutes = clamp_workload_minutes(value)
 		"cook_breakfast_minutes_delta":
-			cook_breakfast_minutes = max(cook_breakfast_minutes + value, 0.0)
+			cook_breakfast_minutes = clamp_workload_minutes(cook_breakfast_minutes + value)
 		"cook_breakfast_minutes_multiplier":
-			cook_breakfast_minutes = max(cook_breakfast_minutes * value, 0.0)
+			cook_breakfast_minutes = clamp_workload_minutes(cook_breakfast_minutes * value)
 		"cook_dinner_minutes_set":
-			cook_dinner_minutes = max(value, 0.0)
+			cook_dinner_minutes = clamp_workload_minutes(value)
 		"cook_dinner_minutes_delta":
-			cook_dinner_minutes = max(cook_dinner_minutes + value, 0.0)
+			cook_dinner_minutes = clamp_workload_minutes(cook_dinner_minutes + value)
 		"cook_dinner_minutes_multiplier":
-			cook_dinner_minutes = max(cook_dinner_minutes * value, 0.0)
+			cook_dinner_minutes = clamp_workload_minutes(cook_dinner_minutes * value)
 		"cook_breakfast_speed_set":
 			cook_breakfast_speed_coefficient = max(value, 0.01)
 		"cook_breakfast_speed_delta":
@@ -249,17 +265,17 @@ func apply_upgrade_effect(effect: Dictionary):
 		"cook_dinner_speed_multiplier":
 			cook_dinner_speed_coefficient = max(cook_dinner_speed_coefficient * value, 0.01)
 		"helper_breakfast_minutes_set":
-			helper_breakfast_minutes = max(value, 0.0)
+			helper_breakfast_minutes = clamp_workload_minutes(value)
 		"helper_breakfast_minutes_delta":
-			helper_breakfast_minutes = max(helper_breakfast_minutes + value, 0.0)
+			helper_breakfast_minutes = clamp_workload_minutes(helper_breakfast_minutes + value)
 		"helper_breakfast_minutes_multiplier":
-			helper_breakfast_minutes = max(helper_breakfast_minutes * value, 0.0)
+			helper_breakfast_minutes = clamp_workload_minutes(helper_breakfast_minutes * value)
 		"helper_dinner_minutes_set":
-			helper_dinner_minutes = max(value, 0.0)
+			helper_dinner_minutes = clamp_workload_minutes(value)
 		"helper_dinner_minutes_delta":
-			helper_dinner_minutes = max(helper_dinner_minutes + value, 0.0)
+			helper_dinner_minutes = clamp_workload_minutes(helper_dinner_minutes + value)
 		"helper_dinner_minutes_multiplier":
-			helper_dinner_minutes = max(helper_dinner_minutes * value, 0.0)
+			helper_dinner_minutes = clamp_workload_minutes(helper_dinner_minutes * value)
 		"helper_breakfast_speed_set":
 			helper_breakfast_speed_coefficient = max(value, 0.01)
 		"helper_breakfast_speed_delta":

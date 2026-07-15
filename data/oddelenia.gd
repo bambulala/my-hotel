@@ -8,21 +8,26 @@ const DEPARTMENT_UNLOCK_BASE_COSTS = {
 	"Recepcia": 1500.0,
 	"Housekeeping": 100.0,
 	"Kuchyňa": 20000.0,
-	"Reštaurácia a bar": 5000.0
+	"Reštaurácia a bar": 5000.0,
+	"Prevádzka a údržba": 1000.0
 }
 const DEPARTMENT_UNLOCK_EFFECTS = {
 	"Housekeeping": [
 		{"target": "rooms", "type": "price_bonus_percent", "value": 0.05}
+	],
+	"Recepcia": [
+		{"target": "reservations", "type": "daily_reservation_bonus_percent_delta", "value": 0.10}
 	]
 }
 const DEPARTMENT_DEFAULT_POSITION_UNLOCKS = {
 	"Housekeeping": ["chyžná"],
-	"Recepcia": ["denný recepčný"],
+	"Recepcia": ["denný recepčný", "nočný recepčný"],
 	"Kuchyňa": ["kuchár", "pomocná sila"],
-	"Reštaurácia a bar": ["čašník"]
+	"Reštaurácia a bar": ["čašník"],
+	"Prevádzka a údržba": ["riaditeľ"]
 }
-const DEFAULT_UNLOCKED_SECTIONS = ["Prevádzka a údržba", "Iné"]
-const DEFAULT_ACTIVE_SECTIONS = ["Prevádzka a údržba", "Iné"]
+const DEFAULT_UNLOCKED_SECTIONS = ["Iné"]
+const DEFAULT_ACTIVE_SECTIONS = ["Iné"]
 const COMING_SOON_DEPARTMENTS = ["Wellness"]
 const SECTIONS = [
 	"Housekeeping",
@@ -48,6 +53,7 @@ var reservations = []
 var unlocked_sections = DEFAULT_UNLOCKED_SECTIONS.duplicate()
 var department_activation_timestamps = {}
 var emergency_substitutions = {}
+var daily_reservation_bonus_percent = 0.0
 
 
 func _ready():
@@ -209,24 +215,23 @@ func get_uncovered_workload_details_for_date(timestamp: int) -> Dictionary:
 	var missing_hours = 0.0
 	for section in SECTIONS:
 		var status = get_section_workload_status(section, timestamp)
-		if bool(status.get("covered", true)):
+		var section_remaining = max(float(status.get("remaining", 0.0)) - get_support_hours_for_section(section, timestamp), 0.0)
+		if bool(status.get("covered", true)) or section_remaining <= 0.001:
 			continue
-		missing_hours += max(float(status.get("remaining", 0.0)), 0.0)
+		missing_hours += section_remaining
 		var status_messages = status.get("messages", [])
 		if status_messages is Array and not status_messages.is_empty():
 			for status_message in status_messages:
 				messages.append(str(status_message))
 			continue
-		var remaining = float(status.get("remaining", 0.0))
-		messages.append(section + ": chýba " + format_hours(remaining))
+		messages.append(section + ": chýba " + format_hours(section_remaining))
 	var substitution_hours = get_emergency_substitution_hours(timestamp)
 	return {
 		"messages": messages,
 		"missing_hours": missing_hours,
 		"substitution_hours": substitution_hours,
-		"remaining_after_substitution": max(missing_hours - substitution_hours, 0.0)
+		"remaining_after_substitution": missing_hours
 	}
-
 
 func get_emergency_substitution_offer(timestamp: int) -> Dictionary:
 	var details = get_uncovered_workload_details_for_date(timestamp)
@@ -257,31 +262,33 @@ func apply_emergency_substitution(timestamp: int) -> Dictionary:
 		var hours = float(candidate.get("hours", 0.0))
 		used.append(candidate)
 		used_hours += hours
+	var allocation = build_support_allocation(timestamp, used_hours)
 	emergency_substitutions[get_day_key(timestamp)] = {
 		"timestamp": timestamp,
 		"hours": used_hours,
 		"needed": missing,
-		"employees": used
+		"employees": used,
+		"sections": allocation
 	}
 	print("oddelenia debug: núdzový záskok ", format_hours(used_hours), " h na deň ", get_day_key(timestamp))
-	return {"ok": true, "hours": used_hours, "needed": missing, "employees": used}
-
+	return {"ok": true, "hours": used_hours, "needed": missing, "employees": used, "sections": allocation}
 
 func apply_external_help(timestamp: int, hours: float, cost: float) -> Dictionary:
 	var help_hours = max(float(hours), 0.0)
 	if help_hours <= 0.001:
 		return {"ok": false, "message": "Externá výpomoc nemá žiadne hodiny na pokrytie."}
+	var allocation = build_support_allocation(timestamp, help_hours)
 	emergency_substitutions[get_day_key(timestamp)] = {
 		"timestamp": timestamp,
 		"hours": help_hours,
 		"needed": help_hours,
 		"external": true,
 		"cost": float(cost),
-		"employees": []
+		"employees": [],
+		"sections": allocation
 	}
 	print("oddelenia debug: externá výpomoc ", format_hours(help_hours), " h na deň ", get_day_key(timestamp), ", cena ", str(cost))
-	return {"ok": true, "hours": help_hours, "cost": float(cost)}
-
+	return {"ok": true, "hours": help_hours, "cost": float(cost), "sections": allocation}
 
 func get_emergency_substitution_candidates(timestamp: int) -> Array:
 	if not is_department_active_on_date("Prevádzka a údržba", timestamp):
@@ -296,6 +303,34 @@ func get_emergency_substitution_hours(timestamp: int) -> float:
 	var data = emergency_substitutions.get(get_day_key(timestamp), {})
 	return float(data.get("hours", 0.0)) if data is Dictionary else 0.0
 
+
+
+func get_support_hours_for_section(section: String, timestamp: int) -> float:
+	var data = emergency_substitutions.get(get_day_key(timestamp), {})
+	if not (data is Dictionary):
+		return 0.0
+	var sections = data.get("sections", {})
+	if not (sections is Dictionary):
+		return 0.0
+	return float(sections.get(section, 0.0))
+
+
+func build_support_allocation(timestamp: int, available_hours: float) -> Dictionary:
+	var allocation = {}
+	var remaining_hours = max(float(available_hours), 0.0)
+	if remaining_hours <= 0.001:
+		return allocation
+	for section in SECTIONS:
+		var status = get_section_workload_status(section, timestamp)
+		var missing = max(float(status.get("remaining", 0.0)) - get_support_hours_for_section(section, timestamp), 0.0)
+		if bool(status.get("covered", true)) or missing <= 0.001:
+			continue
+		var used = min(missing, remaining_hours)
+		allocation[section] = used
+		remaining_hours -= used
+		if remaining_hours <= 0.001:
+			break
+	return allocation
 
 func is_emergency_substitute_employee(timestamp: int, employee_id: String) -> bool:
 	var data = emergency_substitutions.get(get_day_key(timestamp), {})
@@ -380,17 +415,17 @@ func get_department_upgrade_options(section: String) -> Array:
 	if not is_department_unlocked(section):
 		return []
 	var options = []
-	if section == "Prevádzka a údržba" or section == "Iné":
-		options.append_array(get_department_unlock_options(section))
+	var upgrade_manager = get_upgrade_manager()
+	if upgrade_manager != null and upgrade_manager.has_method("get_available_upgrades"):
+		options.append_array(upgrade_manager.get_available_upgrades(section))
 	var department = get_department(section)
-	if department != null and department.has_method("get_upgrade_options"):
+	if section != "Housekeeping" and department != null and department.has_method("get_upgrade_options"):
 		options.append_array(department.get_upgrade_options())
 	if can_show_position_unlock_options(section):
 		var employee_manager = get_employee_manager()
 		if employee_manager != null and employee_manager.has_method("get_position_unlock_options"):
 			options.append_array(employee_manager.get_position_unlock_options(section))
 	return options
-
 
 func get_department_unlock_options(source_section = "Iné") -> Array:
 	var options = []
@@ -414,18 +449,16 @@ func get_department_unlock_options(source_section = "Iné") -> Array:
 
 
 func get_department_unlock_candidates(source_section: String) -> Array:
-	if source_section == "Prevádzka a údržba":
-		return ["Housekeeping"]
 	if source_section == "Iné":
-		if not has_housekeeping_tutorial_upgrades_purchased():
+		if not is_department_unlocked("Housekeeping"):
 			return []
 		var result = []
 		for section in SECTIONS:
-			if section != "Housekeeping":
-				result.append(section)
+			if section == "Housekeeping" or section == "Iné":
+				continue
+			result.append(section)
 		return result
 	return []
-
 
 func buy_department_upgrade(section: String, upgrade_id: String, finance_manager) -> Dictionary:
 	if not is_department_unlocked(section):
@@ -445,13 +478,24 @@ func buy_department_upgrade(section: String, upgrade_id: String, finance_manager
 		var unlock_result = employee_manager.unlock_position_with_payment(section, position, finance_manager)
 		if bool(unlock_result.get("ok", false)):
 			department_upgrades_changed.emit()
+			add_game_log("Zakúpené vylepšenie: " + get_position_unlock_log_title(position) + " (" + section + ").")
 		return unlock_result
+	var upgrade_manager = get_upgrade_manager()
+	if upgrade_manager != null and upgrade_manager.has_method("has_upgrade") and bool(upgrade_manager.has_upgrade(upgrade_id)):
+		if upgrade_manager.has_method("get_upgrade_department") and str(upgrade_manager.get_upgrade_department(upgrade_id)) != section:
+			return {"ok": false, "message": "Toto vylepšenie nepatrí do aktuálneho oddelenia."}
+		var json_result = upgrade_manager.buy_upgrade(upgrade_id, finance_manager)
+		if bool(json_result.get("ok", false)):
+			department_upgrades_changed.emit()
+			add_game_log("Zakúpené vylepšenie: " + get_json_upgrade_log_title(upgrade_id) + ".")
+		return json_result
 	var department = get_department(section)
 	if department == null or not department.has_method("buy_upgrade"):
 		return {"ok": false, "message": "Pre toto oddelenie ešte nie sú vylepšenia pripravené."}
 	var result = department.buy_upgrade(upgrade_id, finance_manager)
 	if bool(result.get("ok", false)):
 		department_upgrades_changed.emit()
+		add_game_log("Zakúpené vylepšenie: " + get_department_upgrade_log_title(section, upgrade_id) + ".")
 	return result
 
 
@@ -465,10 +509,11 @@ func buy_department_unlock(section: String, finance_manager) -> Dictionary:
 	if finance_manager == null or not finance_manager.has_method("pay_investment"):
 		return {"ok": false, "message": "Financie nie sú dostupné."}
 	var price = get_department_unlock_cost(section)
-	if not bool(finance_manager.pay_investment(price)):
+	if not bool(finance_manager.pay_investment(price, "Odomknutie oddelenia: " + section)):
 		return {"ok": false, "message": "Nemáš dosť peňazí."}
 	unlock_department(section)
 	apply_department_unlock_effects(section)
+	add_game_log("Odomknuté oddelenie: " + section + ".")
 	return {"ok": true, "message": "Oddelenie odomknuté: " + section}
 
 
@@ -484,11 +529,13 @@ func apply_department_unlock_effects(section: String):
 func has_housekeeping_tutorial_upgrades_purchased() -> bool:
 	if not is_department_unlocked("Housekeeping"):
 		return false
+	var upgrade_manager = get_upgrade_manager()
+	if upgrade_manager != null and upgrade_manager.has_method("is_upgrade_purchased") and bool(upgrade_manager.is_upgrade_purchased("1.1")):
+		return true
 	var housekeeping = get_department("Housekeeping")
 	if housekeeping != null and housekeeping.has_method("has_required_tutorial_upgrade"):
 		return bool(housekeeping.has_required_tutorial_upgrade())
 	return false
-
 
 func can_show_position_unlock_options(section: String) -> bool:
 	if section == "Housekeeping" and not has_housekeeping_tutorial_upgrades_purchased():
@@ -499,7 +546,7 @@ func can_show_position_unlock_options(section: String) -> bool:
 func get_tutorial_blocking_messages() -> Array:
 	var messages = []
 	if not is_department_unlocked("Housekeeping"):
-		messages.append("Tutorial: najprv odomkni Housekeeping vo vylepšeniach prevádzky.")
+		messages.append("Tutorial: najprv odomkni Housekeeping vo vylepšeniach oddelenia Iné.")
 	elif not has_housekeeping_tutorial_upgrades_purchased():
 		messages.append("Tutorial: v Housekeepingu zakúp vylepšenie Denné upratovanie izieb.")
 	return messages
@@ -533,12 +580,48 @@ func get_department_unlock_description(section: String) -> String:
 		"Housekeeping":
 			return "Odomkne oddelenie Housekeeping, pozície chyžná + brigádnik a zvýši cenu ubytovania o 5 %."
 		"Recepcia":
-			return "Odomkne oddelenie Recepcia a pozície denný recepčný + brigádnik."
+			return "Odomkne oddelenie Recepcia a pozície denný recepčný, nočný recepčný + brigádnik."
 		"Kuchyňa":
 			return "Odomkne oddelenie Kuchyňa a pozície kuchár + brigádnik."
 		"Reštaurácia a bar":
 			return "Odomkne reštauráciu a pozície čašník + brigádnik. Bar sa odomyká samostatným vylepšením."
+		"Prevádzka a údržba":
+			return "Odomkne oddelenie Prevádzka a údržba a pozíciu riaditeľ."
 	return "Odomkne oddelenie " + section + "."
+
+
+func get_department_upgrade_log_title(section: String, upgrade_id: String) -> String:
+	var department = get_department(section)
+	if department != null and department.has_method("get_upgrade_options"):
+		for option in department.get_upgrade_options():
+			if option is Dictionary and str(option.get("id", "")) == upgrade_id:
+				return str(option.get("title", upgrade_id))
+	return upgrade_id
+
+
+func get_position_unlock_log_title(position: String) -> String:
+	var employee_manager = get_employee_manager()
+	if employee_manager != null and employee_manager.has_method("get_position_unlock_title"):
+		return str(employee_manager.get_position_unlock_title(position))
+	return "Odomknutie pozície " + position
+
+
+func get_upgrade_manager():
+	return get_node_or_null("/root/HotelManagement/Vylepsenia")
+
+
+func get_json_upgrade_log_title(upgrade_id: String) -> String:
+	var upgrade_manager = get_upgrade_manager()
+	if upgrade_manager != null and upgrade_manager.has_method("get_upgrade"):
+		var upgrade = upgrade_manager.get_upgrade(upgrade_id)
+		if upgrade is Dictionary and not upgrade.is_empty():
+			return str(upgrade.get("title", upgrade_id))
+	return upgrade_id
+
+func add_game_log(text: String):
+	var log = get_node_or_null("/root/HotelManagement/Dennik")
+	if log != null and log.has_method("add_entry"):
+		log.add_entry(text)
 
 
 func get_reservation_extras_total(reservation_id: int) -> float:
@@ -569,7 +652,7 @@ func process_daily_extras(timestamp: int) -> Dictionary:
 
 
 func has_any_extras_department_unlocked() -> bool:
-	return is_department_unlocked("Recepcia") or is_department_unlocked("Reštaurácia a bar") or is_department_unlocked("Wellness")
+	return is_department_unlocked("Housekeeping") or is_department_unlocked("Recepcia") or is_department_unlocked("Reštaurácia a bar") or is_department_unlocked("Wellness")
 
 
 func has_any_extras_department_active() -> bool:
@@ -577,7 +660,7 @@ func has_any_extras_department_active() -> bool:
 
 
 func has_any_extras_department_active_on_date(timestamp: int) -> bool:
-	return is_department_active_on_date("Recepcia", timestamp) or is_department_active_on_date("Reštaurácia a bar", timestamp) or is_department_active_on_date("Wellness", timestamp)
+	return is_department_active_on_date("Housekeeping", timestamp) or is_department_active_on_date("Recepcia", timestamp) or is_department_active_on_date("Reštaurácia a bar", timestamp) or is_department_active_on_date("Wellness", timestamp)
 
 
 func process_wellness_day(timestamp: int) -> Dictionary:
@@ -665,6 +748,10 @@ func get_reception_flow_counts(timestamp: int) -> Dictionary:
 	return {"arrivals": 0, "departures": 0, "arrival_guests": 0, "departure_guests": 0}
 
 
+func get_daily_reservation_bonus_percent() -> float:
+	return max(daily_reservation_bonus_percent, 0.0)
+
+
 func has_receptionist_on_duty(timestamp: int) -> bool:
 	if not is_department_unlocked("Recepcia"):
 		return false
@@ -676,10 +763,34 @@ func has_receptionist_on_duty(timestamp: int) -> bool:
 
 func apply_upgrade_effect(effect: Dictionary):
 	var target = str(effect.get("target", ""))
+	var effect_type = str(effect.get("type", ""))
+	if target == "departments" or target == "oddelenia" or effect_type == "unlock_department":
+		var section_to_unlock = str(effect.get("section", ""))
+		if section_to_unlock != "":
+			unlock_department(section_to_unlock)
+		return
+	if target == "employees" or target == "zamestnanci":
+		var employees = get_employee_manager()
+		if employees != null and employees.has_method("apply_upgrade_effect"):
+			employees.apply_upgrade_effect(effect)
+		return
+	if target == "reservations" or target == "rezervacie":
+		apply_reservation_generation_effect(effect)
+		return
 	if target == "rooms" or target == "izby":
 		var rooms = get_node_or_null("/root/HotelManagement/Izby")
 		if rooms != null and rooms.has_method("apply_upgrade_effect"):
 			rooms.apply_upgrade_effect(effect)
+		return
+	if target == "finance" or target == "financie":
+		var finance = get_node_or_null("/root/HotelManagement/Financie")
+		if finance != null and finance.has_method("apply_upgrade_effect"):
+			finance.apply_upgrade_effect(effect)
+		return
+	if target == "ratings" or target == "hodnotenia":
+		var ratings = get_node_or_null("/root/HotelManagement/Hodnotenia")
+		if ratings != null and ratings.has_method("apply_upgrade_effect"):
+			ratings.apply_upgrade_effect(effect)
 		return
 	if target == "extras" or target == "external":
 		var section = str(effect.get("section", ""))
@@ -697,6 +808,20 @@ func apply_upgrade_effect(effect: Dictionary):
 	var department = get_department(section)
 	if department != null and department.has_method("apply_upgrade_effect"):
 		department.apply_upgrade_effect(effect)
+
+
+func apply_reservation_generation_effect(effect: Dictionary):
+	var effect_type = str(effect.get("type", ""))
+	var value = float(effect.get("value", 0.0))
+	match effect_type:
+		"daily_reservation_bonus_percent_set":
+			daily_reservation_bonus_percent = max(value, 0.0)
+		"daily_reservation_bonus_percent_delta":
+			daily_reservation_bonus_percent = max(daily_reservation_bonus_percent + value, 0.0)
+		"daily_reservation_bonus_percent_multiplier":
+			daily_reservation_bonus_percent = max(daily_reservation_bonus_percent * value, 0.0)
+		_:
+			print("oddelenia debug: efekt rezervacii pripraveny: ", effect)
 
 
 func get_empty_workload_status() -> Dictionary:

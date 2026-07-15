@@ -10,9 +10,7 @@ const DEFAULT_EMPLOYEES = {
 	"Kuchyňa": [],
 	"Reštaurácia a bar": [],
 	"Wellness": [],
-	"Prevádzka a údržba": [
-		{"id": "start_director", "position": "riaditeľ", "satisfaction": 3}
-	],
+	"Prevádzka a údržba": [],
 	"Iné": []
 }
 
@@ -132,7 +130,7 @@ const DEFAULT_UNLOCKED_POSITIONS_BY_SECTION = {
 	"Kuchyňa": [],
 	"Reštaurácia a bar": [],
 	"Wellness": [],
-	"Prevádzka a údržba": ["riaditeľ"],
+	"Prevádzka a údržba": [],
 	"Iné": []
 }
 const BRIGADIER_UNLOCK_BY_POSITION = {
@@ -282,6 +280,7 @@ const NEW_EMPLOYEE_SICK_LEAVE_IMMUNITY_MONTHS = 1
 const OVERTIME_SETTLEMENT_STREAK = 3
 
 var employees_by_section = {}
+var hire_cost_bonus = 0.0
 var schedule = {}
 var time_off_requests = {}
 var generated_time_off_months = {}
@@ -443,7 +442,7 @@ func unlock_position_with_payment(section: String, position: String, finance_man
 		return {"ok": false, "message": "Pozícia je už odomknutá."}
 	if finance_manager == null or not finance_manager.has_method("pay_investment"):
 		return {"ok": false, "message": "Financie nie sú dostupné."}
-	if not bool(finance_manager.pay_investment(get_position_unlock_cost(position))):
+	if not bool(finance_manager.pay_investment(get_position_unlock_cost(position), "Odomknutie pozície: " + position)):
 		return {"ok": false, "message": "Nedostatok peňazí na odomknutie pozície."}
 	unlock_position(section, position)
 	print("zamestnanci debug: odomknutá pozícia ", position, " (", section, ")")
@@ -478,7 +477,7 @@ func unlock_position(section: String, position: String):
 
 func get_employee_hire_cost(position: String, year = -1, _section = "") -> float:
 	var target_year = resolve_salary_year(year)
-	var base_cost = float(HIRE_COST_BY_POSITION.get(position, DEFAULT_HIRE_COST))
+	var base_cost = float(HIRE_COST_BY_POSITION.get(position, DEFAULT_HIRE_COST)) + hire_cost_bonus
 	return round_money(base_cost * get_general_price_multiplier(target_year))
 
 
@@ -495,7 +494,7 @@ func pay_hire_opening_cost(section: String, position: String, finance_manager = 
 	if hire_cost > 0.0:
 		if finance_manager == null or not finance_manager.has_method("pay_investment"):
 			return {"ok": false, "message": "Financie nie sú dostupné."}
-		if not bool(finance_manager.pay_investment(hire_cost)):
+		if not bool(finance_manager.pay_investment(hire_cost, "Nábor: " + position)):
 			return {"ok": false, "message": "Nedostatok peňazí na prijatie zamestnanca."}
 	return {"ok": true, "hire_cost": hire_cost}
 
@@ -635,6 +634,7 @@ func accept_hiring_candidate(job_id: String) -> Dictionary:
 	if bool(result.get("ok", false)):
 		remove_hiring_search(job_id)
 		result["hire_cost"] = float(job.get("hire_cost", 0.0))
+		add_game_log("Prijatý zamestnanec: " + str(result["employee"].get("name", "")) + " - " + position + " (" + section + ").")
 		print("zamestnanci debug: prijatý nový zamestnanec ", str(result["employee"].get("name", "")), " - ", position, " (", section, ")")
 	return result
 
@@ -762,6 +762,7 @@ func promote_employee(source_section: String, employee_id: String, target_sectio
 	if source_section != target_section:
 		employees_by_section[source_section].remove_at(employee_index)
 		employees_by_section[target_section].append(employee)
+	add_game_log("Povýšenie zamestnanca: " + str(employee.get("name", "")) + " z " + old_position + " na " + target_position + ".")
 	print("zamestnanci debug: povýšenie ", str(employee.get("name", "")), " z ", old_position, " na ", target_position)
 	return {"ok": true, "employee": employee, "from_position": old_position, "to_position": target_position}
 
@@ -1054,6 +1055,8 @@ func fire_employee(section: String, employee_id: String) -> Dictionary:
 	clear_future_employee_shifts(section, employee_id)
 	if not already_resigned and section == OPERATIONS_SECTION and str(employee.get("position", "")) == DIRECTOR_POSITION:
 		apply_staff_satisfaction_delta_after_director_resignation(employee_id, -DIRECTOR_RESIGNATION_STAFF_PENALTY)
+	if not already_resigned:
+		add_game_log("Výpoveď zamestnanca: " + str(employee.get("name", "")) + " - " + str(employee.get("position", "")) + " (" + section + ").")
 	return {"ok": true, "message": ""}
 
 
@@ -3124,9 +3127,35 @@ func format_signed_satisfaction(value: float) -> String:
 	return ("+" if rounded > 0.0 else "") + ("%.1f" % rounded)
 
 
+func add_game_log(text: String):
+	var log = get_node_or_null("/root/HotelManagement/Dennik")
+	if log != null and log.has_method("add_entry"):
+		log.add_entry(text)
+
+
 func apply_upgrade_effect(effect: Dictionary):
 	match str(effect.get("type", "")):
 		"unlock_auto_assignment":
 			enable_reception_auto_assign()
+		"hire_cost_delta":
+			hire_cost_bonus = round_money(hire_cost_bonus + float(effect.get("value", 0.0)))
+			print("zamestnanci debug: bonus ceny nového zamestnanca: ", hire_cost_bonus)
+		"employee_satisfaction_delta":
+			var section = str(effect.get("section", ""))
+			var delta = float(effect.get("value", 0.0))
+			var applied = 0
+			if section != "" and employees_by_section.has(section):
+				for employee in employees_by_section.get(section, []):
+					var employee_id = str(employee.get("id", ""))
+					if employee_id != "":
+						apply_employee_satisfaction_delta(section, employee_id, delta, "vylepšenie")
+						applied += 1
+			print("zamestnanci debug: bonus spokojnosti z vylepšenia ", section, " ", delta, " zamestnanci: ", applied)
+		"unlock_position":
+			var section = str(effect.get("section", ""))
+			var position = str(effect.get("position", ""))
+			if section != "" and position != "":
+				unlock_position(section, position)
+				print("zamestnanci debug: pozícia odomknutá z vylepšenia: ", section, " / ", position)
 		_:
 			print("zamestnanci debug: efekt vylepšenia pripravený: ", effect)

@@ -12,17 +12,17 @@
   "apartment": "apt."
  },
  "available_room_offers": [
-  { "type": "single", "category": "standard", "level": 1, "capacity": 1, "base_price_per_night": 3.0, "unlocked": true },
-  { "type": "single", "category": "superior", "level": 1, "capacity": 1, "base_price_per_night": 10.0, "unlocked": false },
-  { "type": "single", "category": "deluxe", "level": 1, "capacity": 1, "base_price_per_night": 30.0, "unlocked": false },
-  { "type": "double", "category": "standard", "level": 1, "capacity": 2, "base_price_per_night": 5.0, "unlocked": true },
-  { "type": "double", "category": "superior", "level": 1, "capacity": 2, "base_price_per_night": 20.0, "unlocked": false },
-  { "type": "double", "category": "deluxe", "level": 1, "capacity": 2, "base_price_per_night": 50.0, "unlocked": false },
-  { "type": "triple", "category": "standard", "level": 1, "capacity": 3, "base_price_per_night": 7.5, "unlocked": false },
-  { "type": "triple", "category": "superior", "level": 1, "capacity": 3, "base_price_per_night": 25.0, "unlocked": false },
-  { "type": "triple", "category": "deluxe", "level": 1, "capacity": 3, "base_price_per_night": 70.0, "unlocked": false },
-  { "type": "suite", "category": "standard", "level": 1, "capacity": 3, "base_price_per_night": 9.0, "unlocked": false },
-  { "type": "apartment", "category": "standard", "level": 1, "capacity": 4, "base_price_per_night": 10.0, "unlocked": false }
+  { "type": "single", "category": "standard", "level": 1, "capacity": 1, "base_price_per_night": 4.5, "unlocked": true },
+  { "type": "single", "category": "superior", "level": 1, "capacity": 1, "base_price_per_night": 15.0, "unlocked": false },
+  { "type": "single", "category": "deluxe", "level": 1, "capacity": 1, "base_price_per_night": 42.0, "unlocked": false },
+  { "type": "double", "category": "standard", "level": 1, "capacity": 2, "base_price_per_night": 7.5, "unlocked": true },
+  { "type": "double", "category": "superior", "level": 1, "capacity": 2, "base_price_per_night": 28.0, "unlocked": false },
+  { "type": "double", "category": "deluxe", "level": 1, "capacity": 2, "base_price_per_night": 70.0, "unlocked": false },
+  { "type": "triple", "category": "standard", "level": 1, "capacity": 3, "base_price_per_night": 11.0, "unlocked": false },
+  { "type": "triple", "category": "superior", "level": 1, "capacity": 3, "base_price_per_night": 36.0, "unlocked": false },
+  { "type": "triple", "category": "deluxe", "level": 1, "capacity": 3, "base_price_per_night": 95.0, "unlocked": false },
+  { "type": "suite", "category": "standard", "level": 1, "capacity": 3, "base_price_per_night": 13.5, "unlocked": false },
+  { "type": "apartment", "category": "standard", "level": 1, "capacity": 4, "base_price_per_night": 15.0, "unlocked": false }
  ],
  "layouts_by_guest_count": [
   {

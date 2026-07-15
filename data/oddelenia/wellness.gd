@@ -9,6 +9,8 @@ const DEFAULT_HOTEL_GUEST_CHANCE = 0.5
 const DEFAULT_SERVICE_MINUTES_PER_GUEST = 20.0
 const DEFAULT_CLEANING_FIX_HOURS = 2.0
 const DEFAULT_CLEANING_MINUTES_PER_GUEST = 15.0
+const MIN_WELLNESS_WORKLOAD_MINUTES = 0.0
+const MIN_WELLNESS_CLEANING_FIX_HOURS = 0.0
 const DEFAULT_EXTERNAL_GUEST_MIN = 0
 const DEFAULT_EXTERNAL_GUEST_MAX = 5
 const UNSERVED_RATING_PENALTY = 0.3
@@ -150,7 +152,7 @@ func process_day(timestamp: int) -> Dictionary:
 
 func roll_hotel_wellness_visitors(timestamp: int) -> Array:
 	var result = []
-	for reservation in reservations:
+	for reservation in get_active_hotel_reservations(timestamp):
 		if not is_active_hotel_reservation(reservation, timestamp):
 			continue
 		var guests = int(reservation.get("stay", {}).get("guest_count", 0))
@@ -222,9 +224,26 @@ func get_entry_total(entries: Array, key: String) -> int:
 	return total
 
 
+func get_daily_aggregate(timestamp: int) -> Dictionary:
+	var source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
+	if source != null and source.has_method("get_daily_reservation_aggregate"):
+		return source.get_daily_reservation_aggregate(timestamp)
+	return {}
+
+
+func get_active_hotel_reservations(timestamp: int) -> Array:
+	var source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
+	if source != null and source.has_method("get_reservations_active_on"):
+		return source.get_reservations_active_on(timestamp)
+	return reservations
+
+
 func get_active_hotel_guest_count(timestamp: int) -> int:
+	var aggregate = get_daily_aggregate(timestamp)
+	if aggregate.has("active_hotel_guests"):
+		return int(aggregate.get("active_hotel_guests", 0))
 	var total = 0
-	for reservation in reservations:
+	for reservation in get_active_hotel_reservations(timestamp):
 		if is_active_hotel_reservation(reservation, timestamp):
 			total += int(reservation.get("stay", {}).get("guest_count", 0))
 	return total
@@ -285,15 +304,15 @@ func get_service_hours_for_guests(guest_count: int) -> float:
 
 
 func get_cleaning_hours_for_guests(guest_count: int) -> float:
-	return cleaning_fix_hours + float(max(guest_count, 0)) * get_cleaning_hours_for_one_guest()
+	return max(cleaning_fix_hours, MIN_WELLNESS_CLEANING_FIX_HOURS) + float(max(guest_count, 0)) * get_cleaning_hours_for_one_guest()
 
 
 func get_service_hours_for_one_guest() -> float:
-	return max(service_minutes_per_guest, 0.0) / 60.0
+	return clamp_workload_minutes(service_minutes_per_guest) / 60.0
 
 
 func get_cleaning_hours_for_one_guest() -> float:
-	return max(cleaning_minutes_per_guest, 0.0) / 60.0
+	return clamp_workload_minutes(cleaning_minutes_per_guest) / 60.0
 
 
 func get_external_hours_for_one_guest() -> float:
@@ -306,6 +325,9 @@ func roll_external_guest_count() -> int:
 	return randi_range(max(safe_min, 0), max(safe_max, 0))
 
 
+func clamp_workload_minutes(value: float) -> float:
+	return max(value, MIN_WELLNESS_WORKLOAD_MINUTES)
+
 func apply_upgrade_effect(effect: Dictionary):
 	var effect_type = str(effect.get("type", ""))
 	var value = float(effect.get("value", 0.0))
@@ -317,21 +339,21 @@ func apply_upgrade_effect(effect: Dictionary):
 		"wellness_hotel_guest_chance_delta":
 			hotel_guest_chance = clamp(hotel_guest_chance + value, 0.0, 1.0)
 		"wellness_service_minutes_set":
-			service_minutes_per_guest = max(value, 0.0)
+			service_minutes_per_guest = clamp_workload_minutes(value)
 		"wellness_service_minutes_delta":
-			service_minutes_per_guest = max(service_minutes_per_guest + value, 0.0)
+			service_minutes_per_guest = clamp_workload_minutes(service_minutes_per_guest + value)
 		"wellness_service_minutes_multiplier":
-			service_minutes_per_guest = max(service_minutes_per_guest * value, 0.0)
+			service_minutes_per_guest = clamp_workload_minutes(service_minutes_per_guest * value)
 		"wellness_cleaning_fix_hours_set":
-			cleaning_fix_hours = max(value, 0.0)
+			cleaning_fix_hours = max(value, MIN_WELLNESS_CLEANING_FIX_HOURS)
 		"wellness_cleaning_fix_hours_delta":
-			cleaning_fix_hours = max(cleaning_fix_hours + value, 0.0)
+			cleaning_fix_hours = max(cleaning_fix_hours + value, MIN_WELLNESS_CLEANING_FIX_HOURS)
 		"wellness_cleaning_minutes_set":
-			cleaning_minutes_per_guest = max(value, 0.0)
+			cleaning_minutes_per_guest = clamp_workload_minutes(value)
 		"wellness_cleaning_minutes_delta":
-			cleaning_minutes_per_guest = max(cleaning_minutes_per_guest + value, 0.0)
+			cleaning_minutes_per_guest = clamp_workload_minutes(cleaning_minutes_per_guest + value)
 		"wellness_cleaning_minutes_multiplier":
-			cleaning_minutes_per_guest = max(cleaning_minutes_per_guest * value, 0.0)
+			cleaning_minutes_per_guest = clamp_workload_minutes(cleaning_minutes_per_guest * value)
 		"wellness_external_guest_min_set":
 			external_guest_min = max(int(effect.get("value", 0)), 0)
 		"wellness_external_guest_max_set":

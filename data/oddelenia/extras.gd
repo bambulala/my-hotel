@@ -1,6 +1,7 @@
 extends Node
 
 const SYSTEM_ID = "Extras"
+const HOUSEKEEPING_SECTION = "Housekeeping"
 const RECEPTION_SECTION = "Recepcia"
 const RESTAURANT_SECTION = "Reštaurácia a bar"
 const BAR_POSITION = "barman"
@@ -27,6 +28,7 @@ var reservations = []
 var enabled_extras = {}
 var reservation_extras = {}
 var external_revenue_by_day = {}
+var processed_housekeeping_room_service_days = {}
 var processed_reception_retail_days = {}
 var processed_bar_days = {}
 var processed_massage_days = {}
@@ -137,17 +139,19 @@ func get_external_revenue_items_for_date(timestamp: int) -> Array:
 
 
 func process_daily_extras(timestamp: int) -> Dictionary:
+	var housekeeping_room_service = process_housekeeping_room_service_for_hotel_guests(timestamp) if is_department_active_on_date(HOUSEKEEPING_SECTION, timestamp) else get_empty_daily_summary()
 	var retail = process_reception_retail_for_hotel_guests(timestamp) if is_department_active_on_date(RECEPTION_SECTION, timestamp) else get_empty_daily_summary()
 	var bar = process_bar_for_hotel_guests(timestamp) if is_department_active_on_date(RESTAURANT_SECTION, timestamp) else get_empty_daily_summary()
 	var massage = process_massages_for_hotel_guests(timestamp) if is_department_active_on_date(WELLNESS_SECTION, timestamp) else get_empty_daily_summary()
 	return {
+		"housekeeping_room_service": housekeeping_room_service,
 		"reception_retail": retail,
 		"bar": bar,
 		"massage": massage,
-		"hotel_extra_revenue": round_money(float(retail.get("revenue", 0.0)) + float(bar.get("revenue", 0.0)) + float(massage.get("revenue", 0.0))),
+		"hotel_extra_revenue": round_money(float(housekeeping_room_service.get("revenue", 0.0)) + float(retail.get("revenue", 0.0)) + float(bar.get("revenue", 0.0)) + float(massage.get("revenue", 0.0))),
 		"external_revenue": get_external_revenue_for_date(timestamp),
 		"profit_multiplier": float(bar.get("profit_multiplier", 1.0)),
-		"newly_processed": bool(retail.get("newly_processed", false)) or bool(bar.get("newly_processed", false)) or bool(massage.get("newly_processed", false))
+		"newly_processed": bool(housekeeping_room_service.get("newly_processed", false)) or bool(retail.get("newly_processed", false)) or bool(bar.get("newly_processed", false)) or bool(massage.get("newly_processed", false))
 	}
 
 
@@ -159,6 +163,74 @@ func get_empty_daily_summary() -> Dictionary:
 		"newly_processed": false
 	}
 
+
+func process_housekeeping_room_service_for_hotel_guests(timestamp: int) -> Dictionary:
+	var day_key = get_day_key(timestamp)
+	if processed_housekeeping_room_service_days.has(day_key):
+		var stored = processed_housekeeping_room_service_days[day_key].duplicate(true)
+		stored["newly_processed"] = false
+		return stored
+	var room_service_extras = get_housekeeping_room_service_extras()
+	if room_service_extras.is_empty():
+		var empty = get_empty_daily_summary()
+		processed_housekeeping_room_service_days[day_key] = empty
+		return empty.duplicate(true)
+	var revenue = 0.0
+	var purchases = 0
+	var eligible_rooms = 0
+	var profit_multiplier = get_operations_profit_multiplier(timestamp)
+	for reservation in get_active_hotel_reservations(timestamp):
+		if not is_active_hotel_reservation(reservation, timestamp):
+			continue
+		var assigned_rooms = get_assigned_room_numbers(reservation)
+		eligible_rooms += assigned_rooms.size()
+		var reservation_revenue = 0.0
+		for _room_number in assigned_rooms:
+			for service_extra in room_service_extras:
+				if randf() > clamp(float(service_extra.get("chance", 0.0)), 0.0, 1.0):
+					continue
+				purchases += 1
+				reservation_revenue += roll_housekeeping_room_service_price(service_extra, timestamp)
+		var amount = round_money(reservation_revenue * profit_multiplier)
+		if amount > 0.0:
+			add_reservation_extra_to_reservation(reservation, "minibar_room_service", amount, "minibar a room service")
+			revenue += amount
+	var summary = {
+		"eligible_rooms": eligible_rooms,
+		"purchases": purchases,
+		"revenue": round_money(revenue),
+		"profit_multiplier": profit_multiplier,
+		"newly_processed": true
+	}
+	processed_housekeeping_room_service_days[day_key] = summary.duplicate(true)
+	print("extras debug: minibar a room service ", day_key, " nákupy ", purchases, "/", eligible_rooms, ", tržba ", round_money(revenue))
+	return summary
+
+
+func get_housekeeping_room_service_extras() -> Array:
+	var result = []
+	for extra_id in enabled_extras.keys():
+		var data = enabled_extras[extra_id]
+		if data is Dictionary and str(data.get("category", "")) == "minibar_room_service":
+			result.append(data.duplicate(true))
+	return result
+
+
+func roll_housekeeping_room_service_price(service_extra: Dictionary, timestamp: int) -> float:
+	var safe_step = max(float(service_extra.get("price_step", 0.10)), 0.01)
+	var multiplier = get_general_price_multiplier_for_timestamp(timestamp) if bool(service_extra.get("inflation", true)) else 1.0
+	var safe_min = min(float(service_extra.get("min_price", 0.0)), float(service_extra.get("max_price", 0.0))) * multiplier
+	var safe_max = max(float(service_extra.get("min_price", 0.0)), float(service_extra.get("max_price", 0.0))) * multiplier
+	var steps = int(round((safe_max - safe_min) / safe_step))
+	return round_money(safe_min + float(randi_range(0, max(steps, 0))) * safe_step)
+
+
+func get_general_price_multiplier_for_timestamp(timestamp: int) -> float:
+	var economy = get_node_or_null("/root/HotelManagement/Ekonomika")
+	if economy != null and economy.has_method("get_general_price_multiplier"):
+		var date = Time.get_datetime_dict_from_unix_time(timestamp)
+		return float(economy.get_general_price_multiplier(int(date.get("year", 2000))))
+	return 1.0
 
 func process_reception_retail_for_hotel_guests(timestamp: int) -> Dictionary:
 	var day_key = get_day_key(timestamp)
@@ -175,7 +247,7 @@ func process_reception_retail_for_hotel_guests(timestamp: int) -> Dictionary:
 	var purchases = 0
 	var eligible_guests = 0
 	var profit_multiplier = get_operations_profit_multiplier(timestamp)
-	for reservation in reservations:
+	for reservation in get_active_hotel_reservations(timestamp):
 		if not is_active_hotel_reservation(reservation, timestamp):
 			continue
 		var guests = int(reservation.get("stay", {}).get("guest_count", 0))
@@ -233,7 +305,7 @@ func process_bar_for_hotel_guests(timestamp: int) -> Dictionary:
 	var served_guests = 0
 	var revenue = 0.0
 	var profit_multiplier = get_operations_profit_multiplier(timestamp)
-	for reservation in reservations:
+	for reservation in get_active_hotel_reservations(timestamp):
 		if not is_active_hotel_reservation(reservation, timestamp):
 			continue
 		var guests = int(reservation.get("stay", {}).get("guest_count", 0))
@@ -315,7 +387,7 @@ func process_massages_for_hotel_guests(timestamp: int) -> Dictionary:
 	var served = 0
 	var revenue = 0.0
 	var profit_multiplier = get_operations_profit_multiplier(timestamp)
-	for reservation in reservations:
+	for reservation in get_active_hotel_reservations(timestamp):
 		if not is_active_hotel_reservation(reservation, timestamp):
 			continue
 		var guests = int(reservation.get("stay", {}).get("guest_count", 0))
@@ -403,9 +475,26 @@ func get_operations_profit_multiplier(timestamp: int) -> float:
 	return 1.0
 
 
+func get_daily_aggregate(timestamp: int) -> Dictionary:
+	var source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
+	if source != null and source.has_method("get_daily_reservation_aggregate"):
+		return source.get_daily_reservation_aggregate(timestamp)
+	return {}
+
+
+func get_active_hotel_reservations(timestamp: int) -> Array:
+	var source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
+	if source != null and source.has_method("get_reservations_active_on"):
+		return source.get_reservations_active_on(timestamp)
+	return reservations
+
+
 func get_active_hotel_guest_count(timestamp: int) -> int:
+	var aggregate = get_daily_aggregate(timestamp)
+	if aggregate.has("active_hotel_guests"):
+		return int(aggregate.get("active_hotel_guests", 0))
 	var total = 0
-	for reservation in reservations:
+	for reservation in get_active_hotel_reservations(timestamp):
 		if is_active_hotel_reservation(reservation, timestamp):
 			total += int(reservation.get("stay", {}).get("guest_count", 0))
 	return total
@@ -450,6 +539,8 @@ func apply_upgrade_effect(effect: Dictionary):
 	match effect_type:
 		"unlock_reception_retail_extra":
 			unlock_reception_retail_extra(effect)
+		"unlock_housekeeping_room_service_extra":
+			unlock_housekeeping_room_service_extra(effect)
 		"unlock_extra":
 			unlock_extra(str(effect.get("extra_id", "")), effect)
 			if str(effect.get("extra_id", "")) == "massage_room":
@@ -493,6 +584,14 @@ func apply_upgrade_effect(effect: Dictionary):
 		_:
 			print("extras debug: efekt vylepšenia pripravený: ", effect)
 
+
+func unlock_housekeeping_room_service_extra(effect: Dictionary):
+	var extra_id = str(effect.get("extra_id", ""))
+	if extra_id == "":
+		return
+	var data = effect.duplicate(true)
+	data["category"] = "minibar_room_service"
+	unlock_extra(extra_id, data)
 
 func unlock_reception_retail_extra(effect: Dictionary):
 	var extra_id = str(effect.get("extra_id", ""))

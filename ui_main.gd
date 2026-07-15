@@ -43,6 +43,12 @@ const REPORT_DIALOG_BORDER = Color(0.45, 0.76, 1.0)
 const BLOCKING_DIALOG_BORDER = Color(0.95, 0.24, 0.24)
 const HIRING_DIALOG_BORDER = Color(0.20, 0.86, 0.46)
 const DIALOG_DARK_BG = Color(0.025, 0.035, 0.04, 0.97)
+const EMPLOYEE_SCHEDULE_CELL_ALPHA = 0.64
+const CALENDAR_BACKGROUND_PATH = "res://assets/ui/employee_sections/backgrounds/background kalendar.png"
+const FINANCE_BACKGROUND_PATH = "res://assets/ui/employee_sections/backgrounds/background financie.png"
+const FINANCE_BACKGROUND_OVERLAY = Color(0.0, 0.0, 0.0, 0.22)
+const RESERVATIONS_BACKGROUND_PATH = "res://assets/ui/employee_sections/backgrounds/background rezervacie.png"
+const RESERVATIONS_BACKGROUND_OVERLAY = Color(0.0, 0.0, 0.0, 0.22)
 var generator
 var reservation_source
 var calendar_manager
@@ -79,6 +85,7 @@ var game_over_dialog: AcceptDialog
 var hiring_candidate_dialog: ConfirmationDialog
 var pending_finance_notification_after_summary = false
 var pending_finance_notification = {}
+var pending_week_stop_message_after_summary = ""
 var pending_hiring_candidates = []
 var active_hiring_candidate = {}
 var game_over_active = false
@@ -99,6 +106,16 @@ var assignment_manager
 var reservations_ui
 var employees_ui
 var calendar_ui
+var game_log_manager
+var settings_log_text: TextEdit
+var next_week_button: Button
+var next_day_overlay: Control
+var guarded_modal_popups = {}
+var calendar_screen_background: TextureRect
+var finance_screen_background: TextureRect
+var finance_screen_background_overlay: ColorRect
+var reservations_screen_background: TextureRect
+var reservations_screen_background_overlay: ColorRect
 
 @onready var calendar_screen = $Root/MainLayout/Screens/CalendarScreen
 @onready var reservations_screen = $Root/MainLayout/Screens/ReservationsScreen
@@ -125,6 +142,7 @@ func _ready():
 	setup_tooltip_theme()
 	setup_helper_nodes()
 	setup_buttons()
+	setup_settings_view()
 	setup_calendar_layout()
 	setup_reservations_scroll()
 	setup_employees_layout()
@@ -168,6 +186,9 @@ func setup_helper_nodes():
 	reservations_ui = get_node_or_null("UiRezervacie")
 	employees_ui = get_node_or_null("UiOddelenia")
 	calendar_ui = get_node_or_null("UiKalendar")
+	setup_calendar_screen_background()
+	setup_reservations_screen_background()
+	setup_finance_screen_background()
 
 	if button_signals == null:
 		push_error("ui debug: UiSignalyTlacidiel node chýba v UI scéne")
@@ -187,6 +208,147 @@ func setup_helper_nodes():
 	if calendar_ui != null and calendar_ui.has_method("setup"):
 		calendar_ui.setup(self)
 
+
+func setup_calendar_screen_background():
+	if calendar_screen == null:
+		return
+	var background_host = get_fullscreen_background_host()
+	if background_host == null:
+		return
+	calendar_screen_background = background_host.get_node_or_null("CalendarScreenBackground")
+	if calendar_screen_background == null:
+		calendar_screen_background = TextureRect.new()
+		calendar_screen_background.name = "CalendarScreenBackground"
+		calendar_screen_background.set_anchors_preset(Control.PRESET_FULL_RECT)
+		calendar_screen_background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		calendar_screen_background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		calendar_screen_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		background_host.add_child(calendar_screen_background)
+	move_fullscreen_background_pair_to_back(calendar_screen_background, null)
+	calendar_screen_background.texture = load_background_texture(CALENDAR_BACKGROUND_PATH)
+	set_calendar_background_visible(false)
+
+
+func setup_reservations_screen_background():
+	if reservations_screen == null:
+		return
+	var background_host = get_fullscreen_background_host()
+	if background_host == null:
+		return
+	reservations_screen_background = background_host.get_node_or_null("ReservationsScreenBackground")
+	if reservations_screen_background == null:
+		reservations_screen_background = TextureRect.new()
+		reservations_screen_background.name = "ReservationsScreenBackground"
+		reservations_screen_background.set_anchors_preset(Control.PRESET_FULL_RECT)
+		reservations_screen_background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		reservations_screen_background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		reservations_screen_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		background_host.add_child(reservations_screen_background)
+	reservations_screen_background_overlay = background_host.get_node_or_null("ReservationsScreenBackgroundOverlay")
+	if reservations_screen_background_overlay == null:
+		reservations_screen_background_overlay = ColorRect.new()
+		reservations_screen_background_overlay.name = "ReservationsScreenBackgroundOverlay"
+		reservations_screen_background_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+		reservations_screen_background_overlay.color = RESERVATIONS_BACKGROUND_OVERLAY
+		reservations_screen_background_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		background_host.add_child(reservations_screen_background_overlay)
+	move_fullscreen_background_pair_to_back(reservations_screen_background, reservations_screen_background_overlay)
+	reservations_screen_background.texture = load_background_texture(RESERVATIONS_BACKGROUND_PATH)
+	set_reservations_background_visible(false)
+
+
+func setup_finance_screen_background():
+	if finance_screen == null:
+		return
+	var background_host = get_fullscreen_background_host()
+	if background_host == null:
+		return
+	finance_screen_background = background_host.get_node_or_null("FinanceScreenBackground")
+	if finance_screen_background == null:
+		finance_screen_background = TextureRect.new()
+		finance_screen_background.name = "FinanceScreenBackground"
+		finance_screen_background.set_anchors_preset(Control.PRESET_FULL_RECT)
+		finance_screen_background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		finance_screen_background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		finance_screen_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		background_host.add_child(finance_screen_background)
+	finance_screen_background_overlay = background_host.get_node_or_null("FinanceScreenBackgroundOverlay")
+	if finance_screen_background_overlay == null:
+		finance_screen_background_overlay = ColorRect.new()
+		finance_screen_background_overlay.name = "FinanceScreenBackgroundOverlay"
+		finance_screen_background_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+		finance_screen_background_overlay.color = FINANCE_BACKGROUND_OVERLAY
+		finance_screen_background_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		background_host.add_child(finance_screen_background_overlay)
+	move_fullscreen_background_pair_to_back(finance_screen_background, finance_screen_background_overlay)
+	finance_screen_background.texture = load_background_texture(FINANCE_BACKGROUND_PATH)
+	set_finance_background_visible(false)
+
+
+func get_fullscreen_background_host() -> Control:
+	var root = get_node_or_null("Root")
+	if root != null and root is Control:
+		return root
+	return null
+
+
+func move_fullscreen_background_pair_to_back(background: CanvasItem, overlay: CanvasItem):
+	var background_host = get_fullscreen_background_host()
+	if background_host == null:
+		return
+	if background != null and background.get_parent() == background_host:
+		background_host.move_child(background, 0)
+	if overlay != null and overlay.get_parent() == background_host:
+		background_host.move_child(overlay, min(1, background_host.get_child_count() - 1))
+
+
+func load_background_texture(path: String):
+	if path == "":
+		return null
+	if ResourceLoader.exists(path):
+		var texture = load(path)
+		if texture is Texture2D:
+			return texture
+	if not FileAccess.file_exists(path):
+		return null
+	var image = Image.new()
+	var result = image.load(path)
+	if result != OK:
+		push_warning("ui debug: pozadie sa nepodarilo nacitat: " + path)
+		return null
+	return ImageTexture.create_from_image(image)
+
+
+func set_finance_background_visible(visible: bool):
+	var has_texture = finance_screen_background != null and finance_screen_background.texture != null
+	if finance_screen_background != null:
+		finance_screen_background.visible = visible and has_texture
+	if finance_screen_background_overlay != null:
+		finance_screen_background_overlay.visible = visible and has_texture
+
+
+func set_reservations_background_visible(visible: bool):
+	var has_texture = reservations_screen_background != null and reservations_screen_background.texture != null
+	if reservations_screen_background != null:
+		reservations_screen_background.visible = visible and has_texture
+	if reservations_screen_background_overlay != null:
+		reservations_screen_background_overlay.visible = visible and has_texture
+
+
+func set_calendar_background_visible(visible: bool):
+	var has_texture = calendar_screen_background != null and calendar_screen_background.texture != null
+	if calendar_screen_background != null:
+		calendar_screen_background.visible = visible and has_texture
+
+
+func has_active_finance_background() -> bool:
+	return finance_screen_background != null and finance_screen_background.texture != null
+
+
+func has_active_reservations_background() -> bool:
+	return reservations_screen_background != null and reservations_screen_background.texture != null
+
+
 func setup_assignment_manager():
 	if assignment_manager != null and assignment_manager.has_method("setup"):
 		assignment_manager.setup(reservation_source, rooms_manager)
@@ -202,9 +364,73 @@ func setup_buttons():
 	if button_signals != null and button_signals.has_method("setup"):
 		button_signals.setup(self)
 
+
+func setup_settings_view():
+	if settings_screen == null:
+		return
+	for child in settings_screen.get_children():
+		child.queue_free()
+
+	var content = VBoxContainer.new()
+	content.name = "SettingsContent"
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 10)
+	settings_screen.add_child(content)
+
+	var log_button = Button.new()
+	log_button.text = "Denník"
+	log_button.custom_minimum_size = Vector2(180, 42)
+	apply_dialog_button_style(log_button, Color(0.42, 0.68, 0.95))
+	content.add_child(log_button)
+
+	var scroll = ScrollContainer.new()
+	scroll.name = "LogScroll"
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+	content.add_child(scroll)
+
+	settings_log_text = TextEdit.new()
+	settings_log_text.name = "LogText"
+	settings_log_text.editable = false
+	settings_log_text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	settings_log_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	settings_log_text.custom_minimum_size = Vector2(480, 320)
+	settings_log_text.add_theme_color_override("font_color", Color(0.94, 0.97, 0.98))
+	settings_log_text.add_theme_font_size_override("font_size", 14)
+	var text_style = StyleBoxFlat.new()
+	text_style.bg_color = Color(0.05, 0.07, 0.07, 0.96)
+	text_style.border_color = Color(0.42, 0.68, 0.95)
+	text_style.set_border_width_all(1)
+	text_style.set_corner_radius_all(6)
+	text_style.content_margin_left = 12
+	text_style.content_margin_right = 12
+	text_style.content_margin_top = 10
+	text_style.content_margin_bottom = 10
+	settings_log_text.add_theme_stylebox_override("normal", text_style)
+	settings_log_text.add_theme_stylebox_override("read_only", text_style)
+	scroll.add_child(settings_log_text)
+
+	log_button.pressed.connect(Callable(self, "refresh_settings_log"))
+	refresh_settings_log()
+
+
+func refresh_settings_log():
+	if settings_log_text == null:
+		return
+	if game_log_manager == null:
+		game_log_manager = get_node_or_null("/root/HotelManagement/Dennik")
+	if game_log_manager != null and game_log_manager.has_method("get_plain_text"):
+		settings_log_text.text = str(game_log_manager.get_plain_text())
+	else:
+		settings_log_text.text = "Denník nie je dostupný."
+
 func position_next_day_button_overlay():
 	var root = $Root
-	var row = next_day_button.get_parent()
+	var row = next_day_overlay if next_day_overlay != null else next_day_button.get_parent()
 	if row.get_parent() != root:
 		row.get_parent().remove_child(row)
 		root.add_child(row)
@@ -226,6 +452,7 @@ func setup_next_day_dialogs():
 	next_day_error_dialog = AcceptDialog.new()
 	next_day_error_dialog.title = "Ďalší deň"
 	next_day_error_dialog.ok_button_text = "OK"
+	next_day_error_dialog.confirmed.connect(_on_next_day_error_confirmed)
 	add_child(next_day_error_dialog)
 	apply_dialog_style(next_day_error_dialog, BLOCKING_DIALOG_BORDER)
 
@@ -314,6 +541,10 @@ func _on_emergency_substitution_confirmed():
 		hotel_manager.process_next_day_with_emergency_substitution(self)
 
 
+
+func _on_next_day_error_confirmed():
+	continue_after_next_day_report()
+
 func _on_manager_external_help_requested(message: String):
 	if external_help_dialog == null:
 		show_next_day_error(message)
@@ -335,13 +566,16 @@ func _on_manager_day_processed(summary: Dictionary):
 	pending_finance_notification = summary.get("finance_notification", {})
 	pending_finance_notification_after_summary = true
 	queue_hiring_candidates(summary.get("hiring_candidates", []), false)
-	next_day_earnings_dialog.title = "Súhrn dňa"
+	pending_week_stop_message_after_summary = str(summary.get("week_stop_message", ""))
+	next_day_earnings_dialog.title = "Súhrn týždňa" if summary.has("week_processed_days") else "Súhrn dňa"
 	next_day_earnings_dialog.dialog_text = build_next_day_summary_text(summary)
 	next_day_earnings_dialog.popup_centered()
 
 
 func build_next_day_summary_text(summary: Dictionary) -> String:
 	var lines = []
+	if summary.has("week_processed_days"):
+		lines.append("Preskočené dni: " + str(int(summary.get("week_processed_days", 0))))
 	lines.append("Dátum: " + format_ui_date(int(summary.get("new_date", Datum.get_timestamp()))))
 	lines.append("Zarobené: " + format_table_price(float(summary.get("earned", 0.0))))
 	lines.append("Odchody: " + str(int(summary.get("departures", 0))))
@@ -477,6 +711,15 @@ func refresh_finances_after_day_change():
 
 
 func _on_earnings_dialog_confirmed():
+	if pending_week_stop_message_after_summary != "":
+		var stop_message = pending_week_stop_message_after_summary
+		pending_week_stop_message_after_summary = ""
+		show_next_day_error(stop_message)
+		return
+	continue_after_next_day_report()
+
+
+func continue_after_next_day_report():
 	if show_next_hiring_candidate_if_any():
 		return
 	if pending_finance_notification_after_summary:
@@ -501,6 +744,8 @@ func show_hiring_candidate(candidate: Dictionary):
 
 func show_next_hiring_candidate_if_any() -> bool:
 	if pending_hiring_candidates.is_empty():
+		return false
+	if has_blocking_popup_open():
 		return false
 	active_hiring_candidate = pending_hiring_candidates.pop_front()
 	if not (active_hiring_candidate is Dictionary) or active_hiring_candidate.is_empty():
@@ -550,6 +795,24 @@ func finish_hiring_candidate_flow():
 	if pending_finance_notification_after_summary:
 		pending_finance_notification_after_summary = false
 		check_balance_after_next_day()
+
+
+func close_debug_autoplay_dialogs():
+	for dialog in [
+		next_day_error_dialog,
+		emergency_substitution_dialog,
+		external_help_dialog,
+		next_day_earnings_dialog,
+		loan_warning_dialog,
+		hiring_candidate_dialog
+	]:
+		if dialog != null:
+			dialog.hide()
+	pending_hiring_candidates.clear()
+	active_hiring_candidate = {}
+	pending_finance_notification_after_summary = false
+	pending_finance_notification = {}
+	pending_week_stop_message_after_summary = ""
 
 
 func get_position_display_name_for_ui(position: String) -> String:
@@ -752,6 +1015,12 @@ func setup_reservations_scroll():
 	var h_scroll = reservations_scroll.get_h_scroll_bar()
 	if h_scroll != null and not h_scroll.value_changed.is_connected(sync_callable):
 		h_scroll.value_changed.connect(sync_callable)
+	var viewport_callable = Callable(self, "_on_reservations_viewport_changed")
+	var v_scroll = reservations_scroll.get_v_scroll_bar()
+	if v_scroll != null and not v_scroll.value_changed.is_connected(viewport_callable):
+		v_scroll.value_changed.connect(viewport_callable)
+	if not reservations_scroll.resized.is_connected(viewport_callable):
+		reservations_scroll.resized.connect(viewport_callable)
 
 
 func setup_employees_layout():
@@ -772,13 +1041,20 @@ func _on_reservations_scroll_gui_input(event: InputEvent):
 				reservations_scroll.scroll_horizontal += 80
 			else:
 				reservations_scroll.scroll_vertical += 40
+				_on_reservations_viewport_changed(float(reservations_scroll.scroll_vertical))
 			get_viewport().set_input_as_handled()
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			if event.shift_pressed:
 				reservations_scroll.scroll_horizontal = max(reservations_scroll.scroll_horizontal - 80, 0)
 			else:
 				reservations_scroll.scroll_vertical = max(reservations_scroll.scroll_vertical - 40, 0)
+				_on_reservations_viewport_changed(float(reservations_scroll.scroll_vertical))
 			get_viewport().set_input_as_handled()
+
+
+func _on_reservations_viewport_changed(_value = 0.0):
+	if reservations_ui != null and reservations_ui.has_method("schedule_viewport_refresh"):
+		reservations_ui.schedule_viewport_refresh()
 
 
 func _sync_reservations_header_scroll(value: float):
@@ -800,12 +1076,16 @@ func _sync_calendar_header_scroll(value: float):
 func _sync_calendar_room_scroll(value: float):
 	if calendar_room_scroll != null:
 		calendar_room_scroll.scroll_vertical = int(value)
+	if calendar_ui != null and calendar_ui.has_method("schedule_viewport_refresh"):
+		calendar_ui.schedule_viewport_refresh()
 
 
 func _on_calendar_horizontal_scrollbar_changed(value: float):
 	if calendar_body_scroll != null:
 		calendar_body_scroll.scroll_horizontal = int(value)
 	_sync_calendar_header_scroll(value)
+	if calendar_ui != null and calendar_ui.has_method("schedule_viewport_refresh"):
+		calendar_ui.schedule_viewport_refresh()
 
 
 func _on_calendar_body_scroll_gui_input(event: InputEvent):
@@ -960,6 +1240,16 @@ func _on_rooms_manager_changed():
 	print("ui perf: rooms_changed total ", Time.get_ticks_msec() - start, " ms")
 
 
+
+func _on_departments_manager_changed():
+	update_next_week_button_state()
+	if active_screen == "employees":
+		refresh_active_view()
+
+
+func update_next_week_button_state():
+	if button_signals != null and button_signals.has_method("update_next_week_button_state"):
+		button_signals.update_next_week_button_state()
 func refresh_live_reservation_prices():
 	var manager = get_node_or_null("/root/HotelManagement")
 	if manager != null and manager.has_method("refresh_today_new_reservation_prices"):
@@ -977,6 +1267,7 @@ func update_global_balance_label(value = null):
 	elif finance_content != null and "current_balance" in finance_content:
 		shown_value = float(finance_content.current_balance)
 	global_balance_label.text = format_table_price(shown_value)
+	update_next_week_button_state()
 
 
 func update_global_date_label():
@@ -1002,6 +1293,12 @@ func setup_data_sources():
 	employees_manager = get_node_or_null("/root/HotelManagement/Zamestnanci")
 	departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
 	finance_content = get_node_or_null("/root/HotelManagement/Financie")
+	game_log_manager = get_node_or_null("/root/HotelManagement/Dennik")
+	if game_log_manager != null and game_log_manager.has_signal("entries_changed"):
+		var log_callable = Callable(self, "refresh_settings_log")
+		if not game_log_manager.entries_changed.is_connected(log_callable):
+			game_log_manager.entries_changed.connect(log_callable)
+	refresh_settings_log()
 	if generator != null and generator.has_method("load_generation_data"):
 		generator.load_generation_data()
 	if rooms_manager != null and rooms_manager.has_signal("rooms_changed"):
@@ -1023,6 +1320,11 @@ func setup_data_sources():
 		push_warning("ui debug: Zamestnanci node nenájdený, obrazovka oddelení použije prázdne UI")
 	if departments_manager != null:
 		print("ui debug: oddelenia manager path: ", departments_manager.get_path())
+		if departments_manager.has_signal("department_upgrades_changed"):
+			var departments_callable = Callable(self, "_on_departments_manager_changed")
+			if not departments_manager.department_upgrades_changed.is_connected(departments_callable):
+				departments_manager.department_upgrades_changed.connect(departments_callable)
+		update_next_week_button_state()
 	else:
 		push_warning("ui debug: Oddelenia node nenájdený, potreba práce oddelení bude prázdna")
 
@@ -1104,6 +1406,14 @@ func populate_calendar_view():
 	if calendar_ui != null and calendar_ui.has_method("populate_view"):
 		calendar_ui.populate_view()
 
+
+func refresh_after_reservation_assignment_changed(reservation_id: int):
+	if reservations_ui != null and reservations_ui.has_method("update_reservation_row"):
+		reservations_ui.update_reservation_row(reservation_id)
+	populate_calendar_view()
+	update_global_balance_label()
+
+
 func update_calendar_horizontal_scrollbar():
 	if calendar_horizontal_scrollbar == null or calendar_body_scroll == null:
 		return
@@ -1118,6 +1428,8 @@ func update_calendar_horizontal_scrollbar():
 	calendar_body_scroll.scroll_horizontal = int(clamp(float(calendar_body_scroll.scroll_horizontal), 0.0, max_scroll))
 	calendar_horizontal_scrollbar.value = calendar_body_scroll.scroll_horizontal
 	_sync_calendar_header_scroll(calendar_body_scroll.scroll_horizontal)
+	if calendar_ui != null and calendar_ui.has_method("schedule_viewport_refresh"):
+		calendar_ui.schedule_viewport_refresh()
 
 
 func format_ui_date(timestamp) -> String:
@@ -1166,9 +1478,9 @@ func populate_reservations_view():
 	if reservations_ui != null and reservations_ui.has_method("populate_view"):
 		reservations_ui.populate_view()
 
-func apply_cell_color(label: Label, color: Color, thick_left = false, room_header = false):
+func apply_cell_color(label: Label, cell_color: Color, thick_left = false, room_header = false):
 	var style = StyleBoxFlat.new()
-	style.bg_color = color
+	style.bg_color = cell_color
 	style.border_color = Color.BLACK if thick_left else Color(0.45, 0.45, 0.45)
 	style.set_border_width_all(1)
 	if thick_left:
@@ -1178,9 +1490,9 @@ func apply_cell_color(label: Label, color: Color, thick_left = false, room_heade
 	label.add_theme_stylebox_override("normal", style)
 
 
-func apply_button_style(button: Button, color: Color, corner_radius = 0, thick_left = false):
+func apply_button_style(button: Button, button_color: Color, corner_radius = 0, thick_left = false):
 	var normal = StyleBoxFlat.new()
-	normal.bg_color = color
+	normal.bg_color = button_color
 	normal.border_color = Color.BLACK if thick_left else Color(0.45, 0.45, 0.45)
 	normal.set_border_width_all(1)
 	if thick_left:
@@ -1188,13 +1500,35 @@ func apply_button_style(button: Button, color: Color, corner_radius = 0, thick_l
 	if corner_radius > 0:
 		normal.set_corner_radius_all(corner_radius)
 	var hover = normal.duplicate()
-	hover.bg_color = color.lightened(0.08)
+	hover.bg_color = button_color.lightened(0.08)
 	var pressed = normal.duplicate()
-	pressed.bg_color = color.darkened(0.08)
+	pressed.bg_color = button_color.darkened(0.08)
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", pressed)
 	button.add_theme_stylebox_override("focus", normal)
+
+
+func get_employee_schedule_cell_color(cell_color: Color) -> Color:
+	var result = cell_color
+	result.a = min(result.a, EMPLOYEE_SCHEDULE_CELL_ALPHA)
+	return result
+
+
+func should_use_employee_schedule_transparency() -> bool:
+	if employees_ui != null and employees_ui.has_method("has_active_employee_section_background"):
+		return bool(employees_ui.has_active_employee_section_background())
+	return false
+
+
+func is_employee_schedule_cell_parent(parent: Node) -> bool:
+	if parent == null:
+		return false
+	if employees_fixed_grid != null and (parent == employees_fixed_grid or employees_fixed_grid.is_ancestor_of(parent)):
+		return true
+	if employees_days_grid != null and (parent == employees_days_grid or employees_days_grid.is_ancestor_of(parent)):
+		return true
+	return false
 
 
 func make_dialog_style(border_color: Color) -> StyleBoxFlat:
@@ -1323,7 +1657,44 @@ func get_guest_name(reservation: Dictionary) -> String:
 
 func clear_container(container: Node):
 	for child in container.get_children():
-		child.free()
+		container.remove_child(child)
+		child.queue_free()
+
+
+func guard_modal_popup(popup: PopupPanel):
+	if popup == null or not is_instance_valid(popup):
+		return
+	popup.exclusive = true
+	var popup_id = popup.get_instance_id()
+	guarded_modal_popups[popup_id] = {
+		"popup": popup,
+		"position": popup.position,
+		"size": popup.size
+	}
+	popup.popup_hide.connect(Callable(self, "_on_guarded_modal_popup_hide").bind(popup_id))
+
+
+func allow_modal_popup_close(popup: PopupPanel):
+	if popup == null:
+		return
+	var popup_id = popup.get_instance_id()
+	if guarded_modal_popups.has(popup_id):
+		guarded_modal_popups.erase(popup_id)
+
+
+func _on_guarded_modal_popup_hide(popup_id: int):
+	if not guarded_modal_popups.has(popup_id):
+		return
+	var data = guarded_modal_popups[popup_id]
+	var popup = data.get("popup", null)
+	if popup == null or not is_instance_valid(popup) or popup.is_queued_for_deletion():
+		guarded_modal_popups.erase(popup_id)
+		return
+	var target_position = Vector2i(data.get("position", popup.position))
+	var target_size = Vector2i(data.get("size", popup.size))
+	popup.call_deferred("popup", Rect2i(target_position, target_size))
+	popup.call_deferred("set_position", target_position)
+	popup.call_deferred("set_size", target_size)
 
 
 func add_grid_label(parent: Node, text: String, min_size: Vector2, bg_color, thick_left = false, room_header = false, tooltip = "", bold = false, font_size = 12) -> Label:
@@ -1346,11 +1717,17 @@ func add_grid_label(parent: Node, text: String, min_size: Vector2, bg_color, thi
 	if room_header:
 		label.add_theme_font_size_override("font_size", 14)
 	if bg_color != null:
-		apply_cell_color(label, bg_color, thick_left, room_header)
+		var final_bg_color = bg_color
+		if final_bg_color is Color and should_use_employee_schedule_transparency() and is_employee_schedule_cell_parent(parent):
+			final_bg_color = get_employee_schedule_cell_color(final_bg_color)
+		apply_cell_color(label, final_bg_color, thick_left, room_header)
 	parent.add_child(label)
 	return label
 
 func show_screen(screen_name: String):
+	if screen_name != active_screen and has_blocking_popup_open():
+		print("ui debug: prepnutie obrazovky zablokované, najprv zatvor otvorené okno")
+		return
 	active_screen = screen_name
 	update_global_balance_label()
 	calendar_screen.visible = screen_name == "calendar"
@@ -1358,9 +1735,44 @@ func show_screen(screen_name: String):
 	employees_screen.visible = screen_name == "employees"
 	finance_screen.visible = screen_name == "finance"
 	settings_screen.visible = screen_name == "settings"
+	set_calendar_background_visible(screen_name == "calendar")
+	set_reservations_background_visible(screen_name == "reservations")
+	set_finance_background_visible(screen_name == "finance")
+	if employees_ui != null and employees_ui.has_method("set_employee_section_background_visible"):
+		employees_ui.set_employee_section_background_visible(screen_name == "employees")
+	if screen_name == "settings":
+		refresh_settings_log()
 	refresh_active_view()
 	update_bottom_nav_active(screen_name)
 	print("ui debug: prepnutá obrazovka: ", screen_name)
+
+
+func has_blocking_popup_open() -> bool:
+	for dialog in [
+		next_day_error_dialog,
+		emergency_substitution_dialog,
+		external_help_dialog,
+		next_day_earnings_dialog,
+		loan_warning_dialog,
+		game_over_dialog,
+		hiring_candidate_dialog
+	]:
+		if is_window_open(dialog):
+			return true
+	if calendar_ui != null and calendar_ui.has_method("has_blocking_popup_open") and bool(calendar_ui.has_blocking_popup_open()):
+		return true
+	if reservations_ui != null and reservations_ui.has_method("has_blocking_popup_open") and bool(reservations_ui.has_blocking_popup_open()):
+		return true
+	if employees_ui != null and employees_ui.has_method("has_blocking_popup_open") and bool(employees_ui.has_blocking_popup_open()):
+		return true
+	var finance_ui = finance_screen.get_node_or_null("UiFinancie") if finance_screen != null else null
+	if finance_ui != null and finance_ui.has_method("has_blocking_popup_open") and bool(finance_ui.has_blocking_popup_open()):
+		return true
+	return false
+
+
+func is_window_open(window) -> bool:
+	return window != null and is_instance_valid(window) and bool(window.visible)
 
 
 func update_bottom_nav_active(screen_name: String):

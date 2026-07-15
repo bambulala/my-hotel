@@ -3,7 +3,9 @@ extends Node
 const SECTION_ID = "Recepcia"
 const SECONDS_PER_DAY = 86400
 const DEFAULT_RESERVATION_ADMIN_MINUTES = 10.0
-const DEFAULT_CHECK_PERSON_MINUTES = 30.0
+const DEFAULT_CHECKIN_PERSON_MINUTES = 30.0
+const DEFAULT_CHECKOUT_PERSON_MINUTES = 30.0
+const MIN_RECEPTION_WORKLOAD_MINUTES = 0.0
 const REQUIRED_DAY_RECEPTIONIST_HOURS_PER_HALF = 6.0
 const REQUIRED_NIGHT_RECEPTIONIST_HOURS = 12.0
 const WORKLOAD_POSITIONS = ["vedúci recepcie", "denný recepčný", "denná recepčná", "brigádnik recepcia"]
@@ -95,7 +97,8 @@ var oddelenia = null
 var zamestnanci = null
 var reservations = []
 var reservation_admin_minutes = DEFAULT_RESERVATION_ADMIN_MINUTES
-var check_person_minutes = DEFAULT_CHECK_PERSON_MINUTES
+var checkin_person_minutes = DEFAULT_CHECKIN_PERSON_MINUTES
+var checkout_person_minutes = DEFAULT_CHECKOUT_PERSON_MINUTES
 var night_shift_unlocked = false
 var purchased_upgrades = []
 
@@ -138,7 +141,7 @@ func buy_upgrade(upgrade_id: String, finance_manager) -> Dictionary:
 	if finance_manager == null or not finance_manager.has_method("pay_investment"):
 		return {"ok": false, "message": "Financie nie sú dostupné."}
 	var price = get_upgrade_cost(upgrade)
-	if not bool(finance_manager.pay_investment(price)):
+	if not bool(finance_manager.pay_investment(price, "Vylepšenie recepcie: " + str(upgrade.get("title", upgrade_id)))):
 		return {"ok": false, "message": "Nedostatok peňazí."}
 	purchased_upgrades.append(upgrade_id)
 	apply_reception_upgrade_effects(upgrade)
@@ -183,7 +186,22 @@ func set_reservations(source_reservations: Array):
 	reservations = source_reservations
 
 
+func get_daily_aggregate(timestamp: int) -> Dictionary:
+	var source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
+	if source != null and source.has_method("get_daily_reservation_aggregate"):
+		return source.get_daily_reservation_aggregate(timestamp)
+	return {}
+
+
 func get_guest_flow_counts(timestamp: int) -> Dictionary:
+	var aggregate = get_daily_aggregate(timestamp)
+	if not aggregate.is_empty():
+		return {
+			"arrivals": int(aggregate.get("arrivals", 0)),
+			"departures": int(aggregate.get("departures", 0)),
+			"arrival_guests": int(aggregate.get("arrival_guests", 0)),
+			"departure_guests": int(aggregate.get("departure_guests", 0))
+		}
 	var arrivals = 0
 	var departures = 0
 	var arrival_guests = 0
@@ -205,6 +223,94 @@ func get_guest_flow_counts(timestamp: int) -> Dictionary:
 		"arrival_guests": arrival_guests,
 		"departure_guests": departure_guests
 	}
+
+
+func get_reception_day_state(timestamp: int) -> Dictionary:
+	if is_hotel_closed_day(timestamp):
+		return {
+			"hotel_closed": true,
+			"arrival_guests": 0,
+			"departure_guests": 0,
+			"stayover_guests": 0,
+			"active_hotel_guests": 0,
+			"am_required": false,
+			"pm_required": false,
+			"night_required": false
+		}
+	var aggregate = get_daily_aggregate(timestamp)
+	var arrival_guests = 0
+	var departure_guests = 0
+	var stayover_guests = 0
+	var active_hotel_guests = 0
+	if not aggregate.is_empty():
+		arrival_guests = int(aggregate.get("arrival_guests", 0))
+		departure_guests = int(aggregate.get("departure_guests", 0))
+		stayover_guests = int(aggregate.get("stayover_guests", 0))
+		active_hotel_guests = int(aggregate.get("active_hotel_guests", 0))
+	else:
+		var fallback = build_reception_day_state_from_reservations(timestamp)
+		arrival_guests = int(fallback.get("arrival_guests", 0))
+		departure_guests = int(fallback.get("departure_guests", 0))
+		stayover_guests = int(fallback.get("stayover_guests", 0))
+		active_hotel_guests = int(fallback.get("active_hotel_guests", 0))
+	return {
+		"hotel_closed": false,
+		"arrival_guests": arrival_guests,
+		"departure_guests": departure_guests,
+		"stayover_guests": stayover_guests,
+		"active_hotel_guests": active_hotel_guests,
+		"am_required": departure_guests > 0 or stayover_guests > 0,
+		"pm_required": arrival_guests > 0 or stayover_guests > 0,
+		"night_required": active_hotel_guests > 0
+	}
+
+
+func build_reception_day_state_from_reservations(timestamp: int) -> Dictionary:
+	var arrival_guests = 0
+	var departure_guests = 0
+	var stayover_guests = 0
+	var active_hotel_guests = 0
+	for reservation in reservations:
+		if not should_count_reservation_flow(reservation):
+			continue
+		var stay = reservation.get("stay", {})
+		var arrival = int(stay.get("arrival", 0))
+		var departure = int(stay.get("departure", 0))
+		var guest_count = int(stay.get("guest_count", 0))
+		if arrival == timestamp:
+			arrival_guests += guest_count
+		if departure == timestamp:
+			departure_guests += guest_count
+		if arrival < timestamp and departure > timestamp:
+			stayover_guests += guest_count
+		if arrival <= timestamp and timestamp < departure:
+			active_hotel_guests += guest_count
+	return {
+		"arrival_guests": arrival_guests,
+		"departure_guests": departure_guests,
+		"stayover_guests": stayover_guests,
+		"active_hotel_guests": active_hotel_guests
+	}
+
+
+func is_hotel_closed_day(timestamp: int) -> bool:
+	var calendar = get_node_or_null("/root/HotelManagement/Kalendar")
+	return calendar != null and calendar.has_method("is_hotel_closed_day") and bool(calendar.is_hotel_closed_day(timestamp))
+
+
+func is_reception_slot_required(timestamp: int, slot: String) -> bool:
+	var state = get_reception_day_state(timestamp)
+	if slot == "am":
+		if is_night_shift_unlocked():
+			return bool(state.get("am_required", false))
+		return int(state.get("departure_guests", 0)) > 0
+	if is_night_shift_unlocked():
+		return bool(state.get("pm_required", false))
+	return int(state.get("arrival_guests", 0)) > 0
+
+
+func is_night_reception_required(timestamp: int) -> bool:
+	return bool(get_reception_day_state(timestamp).get("night_required", false))
 
 
 func get_reception_flow_row(timestamp: int) -> Dictionary:
@@ -254,20 +360,21 @@ func get_workload_status(timestamp: int) -> Dictionary:
 func get_half_day_workload_status(timestamp: int, slot: String) -> Dictionary:
 	var flow = get_reception_flow_row(timestamp)
 	var guest_count = int(flow.get(slot, 0))
-	var require_admin_work = is_night_shift_unlocked() or guest_count > 0
+	var slot_required = is_reception_slot_required(timestamp, slot)
+	var require_admin_work = slot_required
 	var reservation_hours = get_daily_reservation_admin_hours() * 0.5 if require_admin_work else 0.0
-	var guest_hours = float(guest_count) * (check_person_minutes / 60.0)
+	var guest_hours = float(guest_count) * (get_check_person_minutes_for_slot(slot) / 60.0)
 	var needed = reservation_hours + guest_hours
 	var scheduled = get_scheduled_hours_for_positions(timestamp, slot, WORKLOAD_POSITIONS)
 	var day_receptionist_hours = get_day_reception_coverage_hours(timestamp, slot)
 	var workload_remaining = max(needed - scheduled, 0.0)
-	var mandatory_remaining = max(REQUIRED_DAY_RECEPTIONIST_HOURS_PER_HALF - day_receptionist_hours, 0.0) if is_night_shift_unlocked() else 0.0
+	var mandatory_remaining = max(REQUIRED_DAY_RECEPTIONIST_HOURS_PER_HALF - day_receptionist_hours, 0.0) if slot_required else 0.0
 	var remaining = max(workload_remaining, mandatory_remaining)
 	var covered = remaining <= 0.001
 	var slot_name = "doobeda" if slot == "am" else "poobede"
 	var workload_ok = workload_remaining <= 0.001
-	var fully_ok = workload_ok and mandatory_remaining <= 0.001 and is_night_coverage_satisfied(timestamp)
-	var color = Color(0.88, 1.0, 0.82) if fully_ok else Color(1.0, 0.78, 0.58)
+	var fully_ok = workload_ok and mandatory_remaining <= 0.001 and (not is_night_reception_required(timestamp) or is_night_coverage_satisfied(timestamp))
+	var status_color = Color(0.88, 1.0, 0.82) if fully_ok else Color(1.0, 0.78, 0.58)
 	return {
 		"text": str(guest_count),
 		"flow_text": str(guest_count),
@@ -278,7 +385,7 @@ func get_half_day_workload_status(timestamp: int, slot: String) -> Dictionary:
 		"covered": covered,
 		"needed": needed,
 		"scheduled": scheduled,
-		"color": color,
+		"color": status_color,
 		"text_color": Color(0.0, 0.42, 0.08) if fully_ok else Color.BLACK,
 		"tooltip": "",
 		"message": "chýba " + format_hours(remaining) + " (" + slot_name + ")"
@@ -286,7 +393,7 @@ func get_half_day_workload_status(timestamp: int, slot: String) -> Dictionary:
 
 
 func get_night_workload_status(timestamp: int) -> Dictionary:
-	if not is_night_shift_unlocked():
+	if not is_night_shift_unlocked() or not is_night_reception_required(timestamp):
 		return {
 			"text": "",
 			"remaining": 0.0,
@@ -355,17 +462,11 @@ func get_active_employees_for_positions(positions: Array, timestamp: int) -> Arr
 
 
 func is_night_shift_unlocked() -> bool:
-	if night_shift_unlocked:
-		return true
-	if zamestnanci != null and zamestnanci.has_method("is_position_unlocked"):
-		for position in NIGHT_RECEPTIONIST_POSITIONS:
-			if bool(zamestnanci.is_position_unlocked(SECTION_ID, position)):
-				return true
-	return false
+	return night_shift_unlocked
 
 
 func is_night_coverage_satisfied(timestamp: int) -> bool:
-	if not is_night_shift_unlocked():
+	if not is_night_shift_unlocked() or not is_night_reception_required(timestamp):
 		return true
 	return bool(get_night_workload_status(timestamp).get("covered", true))
 
@@ -379,7 +480,13 @@ func get_daily_reservation_admin_hours() -> float:
 	var max_reservations = 15
 	if generator != null and generator.has_method("get_daily_reservation_max_count"):
 		max_reservations = int(generator.get_daily_reservation_max_count())
-	return float(max_reservations) * (reservation_admin_minutes / 60.0)
+	return float(max_reservations) * (clamp_workload_minutes(reservation_admin_minutes) / 60.0)
+
+
+func get_check_person_minutes_for_slot(slot: String) -> float:
+	if slot == "am":
+		return clamp_workload_minutes(checkout_person_minutes)
+	return clamp_workload_minutes(checkin_person_minutes)
 
 
 func format_hours(value: float) -> String:
@@ -391,22 +498,40 @@ func format_hours(value: float) -> String:
 	return "%.1f" % rounded
 
 
+func clamp_workload_minutes(value: float) -> float:
+	return max(value, MIN_RECEPTION_WORKLOAD_MINUTES)
+
 func apply_upgrade_effect(effect: Dictionary):
 	var effect_type = str(effect.get("type", ""))
 	var value = float(effect.get("value", 0.0))
 	match effect_type:
 		"reservation_admin_minutes_set":
-			reservation_admin_minutes = max(value, 0.0)
+			reservation_admin_minutes = clamp_workload_minutes(value)
 		"reservation_admin_minutes_delta":
-			reservation_admin_minutes = max(reservation_admin_minutes + value, 0.0)
+			reservation_admin_minutes = clamp_workload_minutes(reservation_admin_minutes + value)
 		"reservation_admin_minutes_multiplier":
-			reservation_admin_minutes = max(reservation_admin_minutes * value, 0.0)
+			reservation_admin_minutes = clamp_workload_minutes(reservation_admin_minutes * value)
 		"check_person_minutes_set":
-			check_person_minutes = max(value, 0.0)
+			checkin_person_minutes = clamp_workload_minutes(value)
+			checkout_person_minutes = clamp_workload_minutes(value)
 		"check_person_minutes_delta":
-			check_person_minutes = max(check_person_minutes + value, 0.0)
+			checkin_person_minutes = clamp_workload_minutes(checkin_person_minutes + value)
+			checkout_person_minutes = clamp_workload_minutes(checkout_person_minutes + value)
 		"check_person_minutes_multiplier":
-			check_person_minutes = max(check_person_minutes * value, 0.0)
+			checkin_person_minutes = clamp_workload_minutes(checkin_person_minutes * value)
+			checkout_person_minutes = clamp_workload_minutes(checkout_person_minutes * value)
+		"checkin_person_minutes_set", "check_in_person_minutes_set":
+			checkin_person_minutes = clamp_workload_minutes(value)
+		"checkin_person_minutes_delta", "check_in_person_minutes_delta":
+			checkin_person_minutes = clamp_workload_minutes(checkin_person_minutes + value)
+		"checkin_person_minutes_multiplier", "check_in_person_minutes_multiplier":
+			checkin_person_minutes = clamp_workload_minutes(checkin_person_minutes * value)
+		"checkout_person_minutes_set", "check_out_person_minutes_set":
+			checkout_person_minutes = clamp_workload_minutes(value)
+		"checkout_person_minutes_delta", "check_out_person_minutes_delta":
+			checkout_person_minutes = clamp_workload_minutes(checkout_person_minutes + value)
+		"checkout_person_minutes_multiplier", "check_out_person_minutes_multiplier":
+			checkout_person_minutes = clamp_workload_minutes(checkout_person_minutes * value)
 		"unlock_night_shift":
 			night_shift_unlocked = true
 		"lock_night_shift":

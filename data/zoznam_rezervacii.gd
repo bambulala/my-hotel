@@ -1,8 +1,15 @@
 extends Node
 
+const ROOM_DETAILING_REVIEW_CHANCE_BONUS = 0.10
+
 var all_reservations = []
 var today_new_reservations = []
 var start_boost_used = false
+var daily_aggregate_cache = {}
+var room_slot_occupancy_cache = {}
+var room_slot_occupancy_cache_valid = false
+var reservation_day_index_cache = {}
+var reservation_day_index_valid = false
 
 const STATUS_REJECTED_TODAY = "rejected_today"
 const STATUS_CONFIRMED_REJECTION_PENDING = "confirmed_rejection_pending"
@@ -24,12 +31,38 @@ func _ready():
 		return
 	if generator.has_method("load_generation_data"):
 		generator.load_generation_data()
+	call_deferred("generate_initial_reservations")
+
+
+func generate_initial_reservations():
 	generate_reservations_for_today(true)
 	print_reservation_list()
 
 
+func prepare_generator_for_generation() -> bool:
+	if generator == null:
+		push_error("zoznam rezervacii: rezervacie sa negeneruju, node Generovanie chyba")
+		return false
+	request_generator_synchronization()
+	if generator.has_method("has_synchronized_room_offers") and not bool(generator.has_synchronized_room_offers()):
+		push_error("zoznam rezervacii: rezervacie sa negeneruju, generator nema synchronizovane izby")
+		return false
+	return true
+
+
+func request_generator_synchronization():
+	var node = get_tree().current_scene
+	while node != null:
+		if node.has_method("sync_generator_context"):
+			node.sync_generator_context()
+			return
+		node = node.get_parent()
+
+
 func generate_reservations_for_today(include_start_boost = false):
 	today_new_reservations.clear()
+	if not prepare_generator_for_generation():
+		return 0
 	var amount = generator.gen_daily_reservation_count()
 	for i in range(amount):
 		var reservation = generator.gen_res(false, false)
@@ -38,6 +71,7 @@ func generate_reservations_for_today(include_start_boost = false):
 		generate_start_boost_reservations()
 		start_boost_used = true
 	print_new_reservations()
+	return today_new_reservations.size()
 
 
 func generate_start_boost_reservations():
@@ -52,6 +86,7 @@ func generate_start_boost_reservations():
 func add_reservation(reservation: Dictionary):
 	all_reservations.append(reservation)
 	today_new_reservations.append(reservation)
+	invalidate_reservation_indexes()
 
 
 func set_reservation_arrival_day(reservation: Dictionary, year: int, month: int, day: int):
@@ -64,6 +99,8 @@ func set_reservation_arrival_day(reservation: Dictionary, year: int, month: int,
 
 func debug_generate_reservations(amount: int):
 	today_new_reservations.clear()
+	if not prepare_generator_for_generation():
+		return
 	for i in range(max(amount, 0)):
 		var reservation = generator.gen_res(false, false)
 		add_reservation(reservation)
@@ -75,6 +112,7 @@ func debug_clear_all_reservations() -> int:
 	var removed = all_reservations.size()
 	all_reservations.clear()
 	today_new_reservations.clear()
+	invalidate_reservation_indexes()
 	print("zoznam rezervácií debug: debug vymazané všetky rezervácie, počet: ", removed)
 	return removed
 
@@ -149,13 +187,14 @@ func get_reservation_sort_category(reservation: Dictionary) -> int:
 	var today = Datum.get_timestamp()
 	var arrival = int(reservation.get("stay", {}).get("arrival", 0))
 	var departure = int(reservation.get("stay", {}).get("departure", 0))
+	var status = str(reservation.get("status", ""))
 	if is_today_new_reservation(reservation):
 		return 0
 	if is_permanently_rejected_reservation(reservation):
 		return 6
 	if is_pending_confirmed_rejection(reservation):
 		return 1
-	if not has_assigned_room(reservation) or is_temporary_rejected_reservation(reservation):
+	if status == "partial" or not has_assigned_room(reservation) or is_temporary_rejected_reservation(reservation):
 		return 1
 	if arrival == today:
 		return 2
@@ -202,18 +241,120 @@ func is_room_available_for_reservation(room_number: int, reservation: Dictionary
 	if calendar != null and calendar.has_method("is_room_blocked_for_reservation"):
 		if bool(calendar.is_room_blocked_for_reservation(room_number, reservation)):
 			return false
-	var target_slots = get_reservation_slots(reservation)
+	if has_room_interval_conflict(room_number, reservation):
+		return false
+	ensure_room_slot_occupancy_cache()
+	var reservation_id = int(reservation.get("id", -2))
+	for slot_key in get_reservation_slots(reservation):
+		var slot_rooms = room_slot_occupancy_cache.get(slot_key, {})
+		if not slot_rooms.has(room_number):
+			continue
+		if int(slot_rooms.get(room_number, -1)) != reservation_id:
+			return false
+	return true
+
+
+func has_room_interval_conflict(room_number: int, reservation: Dictionary) -> bool:
+	var reservation_id = int(reservation.get("id", -2))
+	var requested_slots = get_reservation_slots(reservation)
+	if requested_slots.is_empty():
+		return false
 	for other in all_reservations:
-		if int(other.get("id", -1)) == int(reservation.get("id", -2)):
+		if not (other is Dictionary):
+			continue
+		if int(other.get("id", -1)) == reservation_id:
 			continue
 		if is_rejected_reservation(other):
 			continue
 		if not get_assigned_room_numbers(other).has(room_number):
 			continue
-		if slots_overlap(target_slots, get_reservation_slots(other)):
-			return false
-	return true
+		if slots_overlap(requested_slots, get_reservation_slots(other)):
+			return true
+	return false
 
+
+func ensure_room_slot_occupancy_cache():
+	if room_slot_occupancy_cache_valid:
+		return
+	room_slot_occupancy_cache.clear()
+	for reservation in all_reservations:
+		if not (reservation is Dictionary):
+			continue
+		if is_rejected_reservation(reservation):
+			continue
+		var reservation_id = int(reservation.get("id", -1))
+		if reservation_id < 0:
+			continue
+		var assigned_rooms = get_assigned_room_numbers(reservation)
+		if assigned_rooms.is_empty():
+			continue
+		for slot_key in get_reservation_slots(reservation):
+			if not room_slot_occupancy_cache.has(slot_key):
+				room_slot_occupancy_cache[slot_key] = {}
+			var slot_rooms = room_slot_occupancy_cache[slot_key]
+			for assigned_room in assigned_rooms:
+				slot_rooms[int(assigned_room)] = reservation_id
+	room_slot_occupancy_cache_valid = true
+
+
+func ensure_reservation_day_index():
+	if reservation_day_index_valid:
+		return
+	reservation_day_index_cache.clear()
+	for reservation in all_reservations:
+		if not (reservation is Dictionary):
+			continue
+		var stay = reservation.get("stay", {})
+		var arrival = int(stay.get("arrival", 0))
+		var departure = int(stay.get("departure", 0))
+		if arrival <= 0 or departure <= 0:
+			continue
+		get_reservation_day_bucket(arrival)["arrivals"].append(reservation)
+		get_reservation_day_bucket(departure)["departures"].append(reservation)
+		var current = arrival
+		while current <= departure:
+			get_reservation_day_bucket(current)["meal_candidates"].append(reservation)
+			if current < departure:
+				get_reservation_day_bucket(current)["active_candidates"].append(reservation)
+			current += 86400
+	reservation_day_index_valid = true
+
+
+func get_reservation_day_bucket(timestamp: int) -> Dictionary:
+	var key = get_day_key(timestamp)
+	if not reservation_day_index_cache.has(key):
+		reservation_day_index_cache[key] = {
+			"arrivals": [],
+			"departures": [],
+			"active_candidates": [],
+			"meal_candidates": []
+		}
+	return reservation_day_index_cache[key]
+
+
+func get_reservations_arriving_on(timestamp: int) -> Array:
+	ensure_reservation_day_index()
+	return get_reservation_day_bucket(timestamp).get("arrivals", []).duplicate()
+
+
+func get_reservations_departing_on(timestamp: int) -> Array:
+	ensure_reservation_day_index()
+	return get_reservation_day_bucket(timestamp).get("departures", []).duplicate()
+
+
+func get_reservations_active_on(timestamp: int) -> Array:
+	ensure_reservation_day_index()
+	return get_reservation_day_bucket(timestamp).get("active_candidates", []).duplicate()
+
+
+func get_meal_candidate_reservations_for_date(timestamp: int) -> Array:
+	ensure_reservation_day_index()
+	return get_reservation_day_bucket(timestamp).get("meal_candidates", []).duplicate()
+
+
+func invalidate_reservation_day_index():
+	reservation_day_index_cache.clear()
+	reservation_day_index_valid = false
 
 func get_reservation_slots(reservation: Dictionary) -> Array:
 	var slots = []
@@ -245,8 +386,14 @@ func slots_overlap(a: Array, b: Array) -> bool:
 
 
 func has_unresolved_reservations(room_completion_checker: Callable) -> bool:
+	var today = Datum.get_timestamp()
+	normalize_expired_unresolved_reservations(today, room_completion_checker)
 	for reservation in all_reservations:
 		if is_rejected_reservation(reservation):
+			continue
+		var stay = reservation.get("stay", {})
+		var departure = int(stay.get("departure", 0))
+		if departure > 0 and departure <= today:
 			continue
 		if room_completion_checker.is_valid():
 			if not bool(room_completion_checker.call(reservation)):
@@ -254,6 +401,30 @@ func has_unresolved_reservations(room_completion_checker: Callable) -> bool:
 		elif not has_assigned_room(reservation):
 			return true
 	return false
+
+
+func normalize_expired_unresolved_reservations(today: int, room_completion_checker: Callable) -> int:
+	var normalized = 0
+	for reservation in all_reservations:
+		if is_rejected_reservation(reservation):
+			continue
+		var stay = reservation.get("stay", {})
+		var arrival = int(stay.get("arrival", 0))
+		if arrival <= 0 or arrival >= today:
+			continue
+		var complete = bool(room_completion_checker.call(reservation)) if room_completion_checker.is_valid() else has_assigned_room(reservation)
+		if complete:
+			continue
+		reservation["status"] = STATUS_REJECTED_TODAY
+		reservation["assigned_rooms"] = []
+		reservation["expired_unresolved_on"] = today
+		zero_reservation_prices(reservation)
+		normalized += 1
+	if normalized > 0:
+		invalidate_reservation_indexes()
+		invalidate_daily_aggregates()
+		print("zoznam rezervacii debug: prepadnute nepriradene rezervacie: ", normalized)
+	return normalized
 
 
 func is_rejected_reservation(reservation: Dictionary) -> bool:
@@ -282,6 +453,8 @@ func remove_rejected_reservations() -> Array:
 	remove_reservations_from_array_by_ids(today_new_reservations, get_reservation_ids(removed))
 	if generator != null and "generated_reservations" in generator:
 		remove_reservations_from_array_by_ids(generator.generated_reservations, get_reservation_ids(removed))
+	if not removed.is_empty():
+		invalidate_reservation_indexes()
 	return removed
 
 
@@ -296,6 +469,8 @@ func remove_old_checked_out_reservations(current_date: int, history_months: int)
 	remove_reservations_from_array_by_ids(today_new_reservations, get_reservation_ids(removed))
 	if generator != null and "generated_reservations" in generator:
 		remove_reservations_from_array_by_ids(generator.generated_reservations, get_reservation_ids(removed))
+	if not removed.is_empty():
+		invalidate_reservation_indexes()
 	return removed
 
 
@@ -310,7 +485,12 @@ func should_remove_old_checked_out_reservation(reservation: Dictionary, cutoff: 
 
 
 func update_day_statuses(today: int, room_completion_checker: Callable):
-	for reservation in all_reservations:
+	invalidate_daily_aggregates()
+	var touched = []
+	touched.append_array(get_reservations_departing_on(today))
+	touched.append_array(get_reservations_arriving_on(today))
+	touched.append_array(get_reservations_active_on(today))
+	for reservation in deduplicate_reservation_array(touched):
 		if is_rejected_reservation(reservation):
 			continue
 		var arrival = int(reservation.get("stay", {}).get("arrival", 0))
@@ -322,7 +502,7 @@ func update_day_statuses(today: int, room_completion_checker: Callable):
 			complete = has_assigned_room(reservation)
 		if departure <= today:
 			reservation["status"] = "checked_out"
-		elif arrival <= today and departure > today:
+		elif arrival <= today and departure > today and complete:
 			reservation["status"] = "checked_in"
 		elif complete:
 			reservation["status"] = "assigned"
@@ -331,37 +511,76 @@ func update_day_statuses(today: int, room_completion_checker: Callable):
 		else:
 			reservation["status"] = "new"
 
-
 func process_arrivals_for_date(date: int, room_completion_checker: Callable) -> int:
+	invalidate_daily_aggregates()
 	var count = 0
-	for reservation in all_reservations:
+	for reservation in get_reservations_arriving_on(date):
 		if is_rejected_reservation(reservation):
 			continue
 		var complete = bool(room_completion_checker.call(reservation)) if room_completion_checker.is_valid() else has_assigned_room(reservation)
-		if int(reservation.get("stay", {}).get("arrival", 0)) == date and complete:
+		if complete:
 			reservation["status"] = "checked_in"
+			consume_room_detailing_for_arrival(reservation)
 			count += 1
 	return count
 
+func consume_room_detailing_for_arrival(reservation: Dictionary):
+	if bool(reservation.get("room_detailing", {}).get("used", false)):
+		return
+	var rooms_manager = get_node_or_null("/root/HotelManagement/Izby")
+	if rooms_manager == null or not rooms_manager.has_method("is_room_detailed"):
+		return
+	var assigned_rooms = get_assigned_room_numbers(reservation)
+	if assigned_rooms.is_empty():
+		return
+	var detailed_rooms = []
+	var total_bonus = 0.0
+	for room_number in assigned_rooms:
+		var clean_room_number = int(room_number)
+		if not bool(rooms_manager.is_room_detailed(clean_room_number)):
+			continue
+		detailed_rooms.append(clean_room_number)
+		if rooms_manager.has_method("get_room_detailing_bonus"):
+			total_bonus += float(rooms_manager.get_room_detailing_bonus(clean_room_number))
+	var weighted_bonus = 0.0
+	if not detailed_rooms.is_empty():
+		weighted_bonus = total_bonus / float(max(assigned_rooms.size(), 1))
+		if rooms_manager.has_method("clear_room_detailing_for_rooms"):
+			rooms_manager.clear_room_detailing_for_rooms(detailed_rooms)
+		elif rooms_manager.has_method("clear_room_detailing"):
+			for room_number in detailed_rooms:
+				rooms_manager.clear_room_detailing(int(room_number))
+	reservation["room_detailing"] = {
+		"used": not detailed_rooms.is_empty(),
+		"rooms": detailed_rooms,
+		"room_count": assigned_rooms.size(),
+		"rating_bonus": weighted_bonus,
+		"review_chance_bonus": ROOM_DETAILING_REVIEW_CHANCE_BONUS if not detailed_rooms.is_empty() else 0.0
+	}
+	reservation["room_detailing_rating_bonus"] = weighted_bonus
+	reservation["room_detailing_review_chance_bonus"] = ROOM_DETAILING_REVIEW_CHANCE_BONUS if not detailed_rooms.is_empty() else 0.0
+	if not detailed_rooms.is_empty():
+		print("zoznam rezervacii debug: doladenie pouzite rezervaciou #", reservation.get("id", "?"), ", izby: ", detailed_rooms, ", bonus: ", weighted_bonus)
+
 
 func process_departures_for_date(date: int, total_price_getter: Callable, review_creator: Callable) -> Dictionary:
+	invalidate_daily_aggregates()
 	var earned = 0.0
 	var departing_count = 0
 	var review_count = 0
 	var departed_reservations = []
-	for reservation in all_reservations:
+	for reservation in get_reservations_departing_on(date):
 		if is_rejected_reservation(reservation):
 			continue
-		if int(reservation.get("stay", {}).get("departure", 0)) == date:
-			if total_price_getter.is_valid():
-				earned += float(total_price_getter.call(reservation))
-			else:
-				earned += float(reservation.get("prices", {}).get("total", 0.0))
-			reservation["status"] = "checked_out"
-			if review_creator.is_valid() and bool(review_creator.call(reservation)):
-				review_count += 1
-			departing_count += 1
-			departed_reservations.append(reservation)
+		if total_price_getter.is_valid():
+			earned += float(total_price_getter.call(reservation))
+		else:
+			earned += float(reservation.get("prices", {}).get("total", 0.0))
+		reservation["status"] = "checked_out"
+		if review_creator.is_valid() and bool(review_creator.call(reservation)):
+			review_count += 1
+		departing_count += 1
+		departed_reservations.append(reservation)
 	print("zoznam rezervacii debug: odubytovane dnes: ", departing_count, ", recenzie: ", review_count, ", zarobene: ", earned)
 	return {
 		"count": departing_count,
@@ -370,8 +589,8 @@ func process_departures_for_date(date: int, total_price_getter: Callable, review
 		"reservations": departed_reservations
 	}
 
-
 func process_confirmed_rejections_for_date(date: int) -> Dictionary:
+	invalidate_daily_aggregates()
 	var finalized_count = 0
 	var review_count = 0
 	var finalized_reservations = []
@@ -426,6 +645,131 @@ func maybe_create_confirmed_rejection_review(reservation: Dictionary) -> bool:
 	return true
 
 
+
+func invalidate_daily_aggregates():
+	daily_aggregate_cache.clear()
+	invalidate_room_slot_occupancy_cache()
+
+
+func invalidate_room_slot_occupancy_cache():
+	room_slot_occupancy_cache.clear()
+	room_slot_occupancy_cache_valid = false
+
+
+func invalidate_reservation_indexes():
+	invalidate_daily_aggregates()
+	invalidate_reservation_day_index()
+
+
+func get_daily_reservation_aggregate(timestamp: int) -> Dictionary:
+	var key = get_day_key(timestamp)
+	if daily_aggregate_cache.has(key):
+		return daily_aggregate_cache[key].duplicate(true)
+	var aggregate = build_daily_reservation_aggregate(timestamp)
+	daily_aggregate_cache[key] = aggregate.duplicate(true)
+	return aggregate
+
+
+func build_daily_reservation_aggregate(timestamp: int) -> Dictionary:
+	var aggregate = {
+		"arrivals": 0,
+		"departures": 0,
+		"arrival_guests": 0,
+		"departure_guests": 0,
+		"arriving_rooms": [],
+		"departing_rooms": [],
+		"stayover_rooms": 0,
+		"stayover_guests": 0,
+		"active_hotel_guests": 0,
+		"breakfast": 0,
+		"dinner": 0
+	}
+	for reservation in get_reservations_arriving_on(timestamp):
+		if not is_countable_reservation_for_daily_aggregate(reservation):
+			continue
+		var stay = reservation.get("stay", {})
+		var guest_count = int(stay.get("guest_count", 0))
+		var assigned_rooms = get_assigned_room_numbers(reservation)
+		if assigned_rooms.is_empty():
+			continue
+		aggregate["arrivals"] = int(aggregate["arrivals"]) + 1
+		aggregate["arrival_guests"] = int(aggregate["arrival_guests"]) + guest_count
+		aggregate["arriving_rooms"] = merge_room_numbers(aggregate["arriving_rooms"], assigned_rooms)
+	for reservation in get_reservations_departing_on(timestamp):
+		if not is_countable_reservation_for_daily_aggregate(reservation):
+			continue
+		var stay = reservation.get("stay", {})
+		var guest_count = int(stay.get("guest_count", 0))
+		var assigned_rooms = get_assigned_room_numbers(reservation)
+		if assigned_rooms.is_empty():
+			continue
+		aggregate["departures"] = int(aggregate["departures"]) + 1
+		aggregate["departure_guests"] = int(aggregate["departure_guests"]) + guest_count
+		aggregate["departing_rooms"] = merge_room_numbers(aggregate["departing_rooms"], assigned_rooms)
+	for reservation in get_reservations_active_on(timestamp):
+		if not is_countable_reservation_for_daily_aggregate(reservation):
+			continue
+		var stay = reservation.get("stay", {})
+		var arrival = int(stay.get("arrival", 0))
+		var departure = int(stay.get("departure", 0))
+		var guest_count = int(stay.get("guest_count", 0))
+		var assigned_rooms = get_assigned_room_numbers(reservation)
+		if assigned_rooms.is_empty():
+			continue
+		if arrival < timestamp and departure > timestamp:
+			aggregate["stayover_rooms"] = int(aggregate["stayover_rooms"]) + assigned_rooms.size()
+			aggregate["stayover_guests"] = int(aggregate["stayover_guests"]) + guest_count
+		if arrival <= timestamp and timestamp < departure:
+			aggregate["active_hotel_guests"] = int(aggregate["active_hotel_guests"]) + guest_count
+	for reservation in get_meal_candidate_reservations_for_date(timestamp):
+		if not is_countable_reservation_for_daily_aggregate(reservation):
+			continue
+		var stay = reservation.get("stay", {})
+		var arrival = int(stay.get("arrival", 0))
+		var departure = int(stay.get("departure", 0))
+		var guest_count = int(stay.get("guest_count", 0))
+		if get_assigned_room_numbers(reservation).is_empty():
+			continue
+		add_meals_to_daily_aggregate(aggregate, reservation, timestamp, arrival, departure, guest_count)
+	return aggregate
+
+func is_countable_reservation_for_daily_aggregate(reservation: Dictionary) -> bool:
+	if is_rejected_reservation(reservation):
+		return false
+	var status = str(reservation.get("status", ""))
+	if ["new", "partial"].has(status):
+		return false
+	return true
+
+
+func add_meals_to_daily_aggregate(aggregate: Dictionary, reservation: Dictionary, timestamp: int, arrival: int, departure: int, guest_count: int):
+	var services = reservation.get("services", {})
+	if not (services is Dictionary):
+		return
+	if bool(services.get("breakfast", {}).get("selected", false)) and timestamp > arrival and timestamp <= departure:
+		aggregate["breakfast"] = int(aggregate["breakfast"]) + guest_count
+	if bool(services.get("dinner", {}).get("selected", false)) and timestamp >= arrival and timestamp < departure:
+		aggregate["dinner"] = int(aggregate["dinner"]) + guest_count
+
+
+func get_day_key(timestamp: int) -> String:
+	var date = Time.get_datetime_dict_from_unix_time(timestamp)
+	return "%04d-%02d-%02d" % [int(date.get("year", 0)), int(date.get("month", 0)), int(date.get("day", 0))]
+
+
+func merge_room_numbers(a: Array, b: Array) -> Array:
+	var result = []
+	for room in a:
+		var room_number = int(room)
+		if not result.has(room_number):
+			result.append(room_number)
+	for room in b:
+		var room_number = int(room)
+		if not result.has(room_number):
+			result.append(room_number)
+	result.sort()
+	return result
+
 func get_reservation_ids(source: Array) -> Array:
 	var ids = []
 	for reservation in source:
@@ -437,6 +781,20 @@ func remove_reservations_from_array_by_ids(target: Array, ids: Array):
 	for i in range(target.size() - 1, -1, -1):
 		if ids.has(int(target[i].get("id", -2))):
 			target.remove_at(i)
+
+
+func deduplicate_reservation_array(source: Array) -> Array:
+	var result = []
+	var seen = {}
+	for reservation in source:
+		if not (reservation is Dictionary):
+			continue
+		var reservation_id = int(reservation.get("id", -1))
+		if seen.has(reservation_id):
+			continue
+		seen[reservation_id] = true
+		result.append(reservation)
+	return result
 
 
 func shift_months_timestamp(timestamp: int, month_delta: int) -> int:

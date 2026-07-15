@@ -3,6 +3,7 @@ extends Node
 const SECTION_ID = "Reštaurácia a bar"
 const DEFAULT_WAITER_BREAKFAST_MINUTES = 20.0
 const DEFAULT_WAITER_DINNER_MINUTES = 40.0
+const MIN_WAITER_WORKLOAD_MINUTES = 0.0
 const WAITER_WORKLOAD_POSITIONS = ["vrchný čašník", "čašník", "brigádnik čašník"]
 const BAR_UNLOCK_BASE_COST = 5000.0
 
@@ -27,7 +28,17 @@ func set_reservations(source_reservations: Array):
 	reservations = source_reservations
 
 
+func get_daily_aggregate(timestamp: int) -> Dictionary:
+	var source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
+	if source != null and source.has_method("get_daily_reservation_aggregate"):
+		return source.get_daily_reservation_aggregate(timestamp)
+	return {}
+
+
 func get_meal_counts(timestamp: int) -> Dictionary:
+	var aggregate = get_daily_aggregate(timestamp)
+	if not aggregate.is_empty():
+		return {"breakfast": int(aggregate.get("breakfast", 0)), "dinner": int(aggregate.get("dinner", 0))}
 	var breakfast_count = 0
 	var dinner_count = 0
 	for reservation in reservations:
@@ -109,7 +120,7 @@ func get_waiter_workload_status(timestamp: int) -> Dictionary:
 
 
 func get_waiter_slot_status(timestamp: int, slot: String, meal_count: int, minutes_per_meal: float, label: String) -> Dictionary:
-	var needed = float(meal_count) * minutes_per_meal / 60.0
+	var needed = float(meal_count) * clamp_workload_minutes(minutes_per_meal) / 60.0
 	var scheduled = get_scheduled_waiter_hours_for_slot(timestamp, slot)
 	var remaining = max(needed - scheduled, 0.0)
 	var covered = remaining <= 0.001
@@ -167,7 +178,7 @@ func buy_upgrade(upgrade_id: String, finance_manager) -> Dictionary:
 		return {"ok": false, "message": "Bar je už odomknutý."}
 	if finance_manager == null or not finance_manager.has_method("pay_investment"):
 		return {"ok": false, "message": "Financie nie sú dostupné."}
-	if not bool(finance_manager.pay_investment(get_bar_unlock_cost())):
+	if not bool(finance_manager.pay_investment(get_bar_unlock_cost(), "Odomknutie baru")):
 		return {"ok": false, "message": "Nedostatok peňazí."}
 	bar_unlocked = true
 	if zamestnanci != null and zamestnanci.has_method("unlock_position"):
@@ -202,21 +213,24 @@ func format_hours(hours: float) -> String:
 	return "%.1f" % rounded
 
 
+func clamp_workload_minutes(value: float) -> float:
+	return max(value, MIN_WAITER_WORKLOAD_MINUTES)
+
 func apply_upgrade_effect(effect: Dictionary):
 	var effect_type = str(effect.get("type", ""))
 	var value = float(effect.get("value", 0.0))
 	match effect_type:
 		"waiter_breakfast_minutes_set":
-			waiter_breakfast_minutes = max(value, 0.0)
+			waiter_breakfast_minutes = clamp_workload_minutes(value)
 		"waiter_breakfast_minutes_delta":
-			waiter_breakfast_minutes = max(waiter_breakfast_minutes + value, 0.0)
+			waiter_breakfast_minutes = clamp_workload_minutes(waiter_breakfast_minutes + value)
 		"waiter_breakfast_minutes_multiplier":
-			waiter_breakfast_minutes = max(waiter_breakfast_minutes * value, 0.0)
+			waiter_breakfast_minutes = clamp_workload_minutes(waiter_breakfast_minutes * value)
 		"waiter_dinner_minutes_set":
-			waiter_dinner_minutes = max(value, 0.0)
+			waiter_dinner_minutes = clamp_workload_minutes(value)
 		"waiter_dinner_minutes_delta":
-			waiter_dinner_minutes = max(waiter_dinner_minutes + value, 0.0)
+			waiter_dinner_minutes = clamp_workload_minutes(waiter_dinner_minutes + value)
 		"waiter_dinner_minutes_multiplier":
-			waiter_dinner_minutes = max(waiter_dinner_minutes * value, 0.0)
+			waiter_dinner_minutes = clamp_workload_minutes(waiter_dinner_minutes * value)
 		_:
 			print("oddelenia reštaurácia a bar debug: efekt vylepšenia pripravený: ", effect)

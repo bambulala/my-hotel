@@ -1,0 +1,8 @@
+ID,Parent/s,Typ,Názov,Iné podmienky,Cena,,,Efekty,,
+,,,,,base,per izba,per zam., + cena ub, + hodnotenie, + spokojnosť
+1,none,B,Odomknúť Housekeeping,,"100,00 €",,,3€,,
+2,1,B,Odomknúť Recepciu,,,,,,,
+3,1,B,Odomknúť Kuchyňu,,,,,,,
+4,1,B,Odomknúť Reštauráciu,,,,,,,
+5,1,B,Odomknúť Prevádzku,,,,,,,
+6,1,B,Odomknúť Wellness,,,,,,,

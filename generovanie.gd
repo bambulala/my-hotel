@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 
 const SECONDS_PER_DAY = 86400
 const WEEKDAY_SUNDAY = 0
@@ -13,6 +13,7 @@ var prichody_distribution = []
 var holidays = []
 var special_requirements_distribution = []
 var room_type_distribution = {}
+var room_offers_synchronized = false
 var meal_settings = {}
 var generation_settings = {}
 
@@ -73,6 +74,7 @@ func load_generation_data():
 	holidays = load_json("res://data/holidays.json")
 	special_requirements_distribution = load_json("res://data/specialne_poziadavky.json")
 	room_type_distribution = load_json("res://data/typ_izby_distribution.json")
+	room_offers_synchronized = false
 	meal_settings = load_json("res://data/stravovanie.json")
 	generation_settings = load_json("res://data/generovanie_settings.json")
 
@@ -120,6 +122,9 @@ func load_stay_profile_settings(settings) -> void:
 
 
 func gen_res(store = true, debug_output = true) -> Dictionary:
+	if not can_generate_with_current_room_offers():
+		push_error("generovanie: rezervacia sa negeneruje, ponuky izieb este nie su synchronizovane z Izby")
+		return {}
 	meno = gen_meno()
 	priezvisko = gen_priezvisko()
 	pocet_osob = gen_pocet_osob()
@@ -182,12 +187,20 @@ func gen_res(store = true, debug_output = true) -> Dictionary:
 
 func gen_reservations(amount: int, store = true, debug_output = true) -> Array:
 	var reservations = []
+	if not can_generate_with_current_room_offers():
+		push_error("generovanie: rezervacie sa negeneruju, ponuky izieb este nie su synchronizovane z Izby")
+		return reservations
 	for i in range(max(amount, 0)):
-		reservations.append(gen_res(store, debug_output))
+		var reservation = gen_res(store, debug_output)
+		if not reservation.is_empty():
+			reservations.append(reservation)
 	return reservations
 
 
 func gen_daily_reservation_count() -> int:
+	if not can_generate_with_current_room_offers():
+		push_error("generovanie: pocet rezervacii je 0, ponuky izieb este nie su synchronizovane z Izby")
+		return 0
 	var daily_range = get_effective_daily_reservation_range()
 	var min_amount = int(daily_range.get("min", 0))
 	var max_amount = int(daily_range.get("max", min_amount))
@@ -279,15 +292,23 @@ func set_unlocked_floor_count(value: int):
 	unlocked_floor_count = clamp(value, 1, 13)
 
 
-func set_room_type_distribution(distribution: Dictionary):
+func set_room_type_distribution(distribution: Dictionary, synchronized = null):
 	if validate_room_type_distribution(distribution):
 		room_type_distribution = distribution.duplicate(true)
+		if synchronized != null:
+			room_offers_synchronized = bool(synchronized)
 
 
 func set_meal_settings(settings: Dictionary):
 	if validate_meal_settings(settings):
 		meal_settings = settings.duplicate(true)
 
+
+func can_generate_with_current_room_offers() -> bool:
+	return has_synchronized_room_offers()
+
+func has_synchronized_room_offers() -> bool:
+	return room_offers_synchronized and not room_type_distribution.get("available_room_offers", []).is_empty()
 
 func apply_generation_upgrade(upgrade: Dictionary):
 	if upgrade.has("pocet_osob_distribution"):
