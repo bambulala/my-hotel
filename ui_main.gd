@@ -108,6 +108,7 @@ var employees_ui
 var calendar_ui
 var game_log_manager
 var settings_log_text: TextEdit
+var settings_log_scroll: ScrollContainer
 var next_week_button: Button
 var next_day_overlay: Control
 var guarded_modal_popups = {}
@@ -371,18 +372,39 @@ func setup_settings_view():
 	for child in settings_screen.get_children():
 		child.queue_free()
 
-	var content = VBoxContainer.new()
+	var content = HBoxContainer.new()
 	content.name = "SettingsContent"
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 10)
+	content.add_theme_constant_override("separation", 16)
 	settings_screen.add_child(content)
+
+	var menu = VBoxContainer.new()
+	menu.name = "SettingsMenu"
+	menu.custom_minimum_size = Vector2(260, 0)
+	menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	menu.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	menu.add_theme_constant_override("separation", 10)
+	content.add_child(menu)
 
 	var log_button = Button.new()
 	log_button.text = "Denník"
-	log_button.custom_minimum_size = Vector2(180, 42)
+	log_button.custom_minimum_size = Vector2(240, 46)
+	log_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	log_button.focus_mode = Control.FOCUS_NONE
+	log_button.add_theme_font_size_override("font_size", 15)
 	apply_dialog_button_style(log_button, Color(0.42, 0.68, 0.95))
-	content.add_child(log_button)
+	log_button.pressed.connect(Callable(self, "_on_settings_log_button_pressed"))
+	menu.add_child(log_button)
+
+	menu.add_child(create_settings_menu_button("Štatistiky", Color(0.36, 0.78, 0.58)))
+	menu.add_child(create_settings_menu_button("Uložiť a odísť", Color(0.92, 0.68, 0.30)))
+	menu.add_child(create_settings_menu_button("Uložiť", Color(0.70, 0.62, 0.95)))
+	menu.add_child(create_settings_menu_button("Zatvoriť hru", Color(0.92, 0.36, 0.36)))
+
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	menu.add_child(spacer)
 
 	var scroll = ScrollContainer.new()
 	scroll.name = "LogScroll"
@@ -390,7 +412,9 @@ func setup_settings_view():
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+	scroll.visible = false
 	content.add_child(scroll)
+	settings_log_scroll = scroll
 
 	settings_log_text = TextEdit.new()
 	settings_log_text.name = "LogText"
@@ -414,8 +438,26 @@ func setup_settings_view():
 	settings_log_text.add_theme_stylebox_override("read_only", text_style)
 	scroll.add_child(settings_log_text)
 
-	log_button.pressed.connect(Callable(self, "refresh_settings_log"))
 	refresh_settings_log()
+
+
+func create_settings_menu_button(text: String, border_color: Color) -> Button:
+	var button = Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(240, 46)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 15)
+	apply_dialog_button_style(button, border_color)
+	return button
+
+
+func _on_settings_log_button_pressed():
+	if settings_log_scroll == null:
+		return
+	settings_log_scroll.visible = not settings_log_scroll.visible
+	if settings_log_scroll.visible:
+		refresh_settings_log()
 
 
 func refresh_settings_log():
@@ -600,8 +642,17 @@ func build_next_day_summary_text(summary: Dictionary) -> String:
 			lines.append("Uzavreté izby zrušili priradenie rezervácií: " + str(int(cleanup.get("count", 0))))
 	var repair_warnings = summary.get("room_repair_warnings", [])
 	if repair_warnings is Array and not repair_warnings.is_empty():
+		var warning_rooms = []
 		for warning in repair_warnings:
 			if warning is Dictionary:
+				var room_number = int(warning.get("room", 0))
+				if room_number > 0 and not warning_rooms.has(room_number):
+					warning_rooms.append(room_number)
+		warning_rooms.sort()
+		if not warning_rooms.is_empty():
+			lines.append("Izby v havarijnom stave: " + join_int_values(warning_rooms))
+		for warning in repair_warnings:
+			if false and warning is Dictionary:
 				lines.append("Nutná oprava izby č." + str(int(warning.get("room", 0))) + " (" + str(int(round(float(warning.get("condition", 0.0))))) + "/100), cena: " + format_table_price(float(warning.get("cost", 0.0))))
 	if int(summary.get("housekeeping_deferred_rooms", 0)) > 0:
 		lines.append("Neupratané izby prenesené do ďalšieho dňa: " + str(int(summary.get("housekeeping_deferred_rooms", 0))) + " (" + format_hours(float(summary.get("housekeeping_deferred_hours", 0.0))) + ")")
@@ -697,6 +748,13 @@ func sync_average_hotel_rating_from_manager():
 
 func format_rating_value(value: float) -> String:
 	return ("%.2f" % value).replace(".", ",")
+
+
+func join_int_values(values: Array) -> String:
+	var parts = PackedStringArray()
+	for value in values:
+		parts.append(str(int(value)))
+	return ", ".join(parts)
 
 
 func set_review_rating_shift(value: float):
@@ -1021,6 +1079,8 @@ func setup_reservations_scroll():
 		v_scroll.value_changed.connect(viewport_callable)
 	if not reservations_scroll.resized.is_connected(viewport_callable):
 		reservations_scroll.resized.connect(viewport_callable)
+	if reservations_ui != null and reservations_ui.has_method("setup_auto_assign_panel"):
+		reservations_ui.setup_auto_assign_panel()
 
 
 func setup_employees_layout():
@@ -1475,8 +1535,22 @@ func shorten_text(text: String, max_chars: int) -> String:
 
 
 func populate_reservations_view():
+	if reservations_ui != null and reservations_ui.has_method("update_auto_assign_panel"):
+		reservations_ui.update_auto_assign_panel()
 	if reservations_ui != null and reservations_ui.has_method("populate_view"):
 		reservations_ui.populate_view()
+
+
+func get_reservation_auto_assign_state() -> Dictionary:
+	if hotel_manager != null and hotel_manager.has_method("get_reservation_auto_assign_state"):
+		return hotel_manager.get_reservation_auto_assign_state(Datum.get_timestamp())
+	return {"available": false, "unlocked": false, "mode": "off", "debug_enabled": false}
+
+
+func set_reservation_auto_assign_mode(mode: String) -> Dictionary:
+	if hotel_manager != null and hotel_manager.has_method("set_reservation_auto_assign_mode"):
+		return hotel_manager.set_reservation_auto_assign_mode(mode)
+	return {"available": false, "unlocked": false, "mode": "off", "debug_enabled": false}
 
 func apply_cell_color(label: Label, cell_color: Color, thick_left = false, room_header = false):
 	var style = StyleBoxFlat.new()
@@ -1742,6 +1816,8 @@ func show_screen(screen_name: String):
 		employees_ui.set_employee_section_background_visible(screen_name == "employees")
 	if screen_name == "settings":
 		refresh_settings_log()
+	if reservations_ui != null and reservations_ui.has_method("update_auto_assign_panel"):
+		reservations_ui.update_auto_assign_panel()
 	refresh_active_view()
 	update_bottom_nav_active(screen_name)
 	print("ui debug: prepnutá obrazovka: ", screen_name)

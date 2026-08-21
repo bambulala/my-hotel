@@ -281,6 +281,7 @@ const OVERTIME_SETTLEMENT_STREAK = 3
 
 var employees_by_section = {}
 var hire_cost_bonus = 0.0
+var upgrade_satisfaction_bonus_by_section = {}
 var schedule = {}
 var time_off_requests = {}
 var generated_time_off_months = {}
@@ -308,12 +309,19 @@ var current_hotel_rating = 1.0
 
 func _ready():
 	employees_by_section = DEFAULT_EMPLOYEES.duplicate(true)
+	initialize_upgrade_satisfaction_bonuses()
 	initialize_hiring_searches()
 	initialize_promotion_ghosts()
 	initialize_unlocked_positions()
 	load_first_names()
 	initialize_default_employees()
 	load_holidays()
+
+
+func initialize_upgrade_satisfaction_bonuses():
+	upgrade_satisfaction_bonus_by_section = {}
+	for section in DEFAULT_EMPLOYEES.keys():
+		upgrade_satisfaction_bonus_by_section[str(section)] = 0.0
 
 
 func initialize_hiring_searches():
@@ -345,15 +353,15 @@ func initialize_default_employees(year = -1):
 		for employee in employees_by_section[section]:
 			if not employee.has("name") or str(employee.get("name", "")).strip_edges() == "":
 				employee["name"] = generate_employee_name(str(section), str(employee.get("position", "")))
-			prepare_new_employee(employee, target_year, true)
+			prepare_new_employee(employee, target_year, true, str(section))
 
 
-func prepare_new_employee(employee: Dictionary, year = -1, override_wage = true) -> Dictionary:
+func prepare_new_employee(employee: Dictionary, year = -1, override_wage = true, section := "") -> Dictionary:
 	var target_year = resolve_salary_year(year)
 	if override_wage or not employee.has("wage"):
 		employee["wage"] = get_recommended_hourly_wage_for_employee(employee, target_year)
 	if not employee.has("satisfaction"):
-		employee["satisfaction"] = 3.0
+		employee["satisfaction"] = get_new_employee_default_satisfaction(section)
 	if not employee.has("hired_since"):
 		employee["hired_since"] = get_current_date_text()
 	if not employee.has("hired_since_timestamp"):
@@ -376,10 +384,24 @@ func prepare_new_employee(employee: Dictionary, year = -1, override_wage = true)
 	return employee
 
 
+func get_new_employee_default_satisfaction(section: String) -> float:
+	return round_satisfaction(3.0 + get_upgrade_satisfaction_bonus(section))
+
+
+func get_upgrade_satisfaction_bonus(section: String) -> float:
+	return float(upgrade_satisfaction_bonus_by_section.get(section, 0.0))
+
+
+func add_upgrade_satisfaction_bonus(section: String, delta: float):
+	if section == "":
+		return
+	upgrade_satisfaction_bonus_by_section[section] = round_satisfaction_delta(get_upgrade_satisfaction_bonus(section) + float(delta))
+
+
 func add_employee(section: String, employee: Dictionary, year = -1) -> Dictionary:
 	if not employees_by_section.has(section):
 		return {"ok": false, "message": "Oddelenie nenájdené."}
-	var prepared_employee = prepare_new_employee(employee.duplicate(true), year, true)
+	var prepared_employee = prepare_new_employee(employee.duplicate(true), year, true, section)
 	employees_by_section[section].append(prepared_employee)
 	return {"ok": true, "employee": prepared_employee}
 
@@ -609,6 +631,41 @@ func get_hiring_candidate_payload(job: Dictionary) -> Dictionary:
 	}
 
 
+func get_hiring_search_instant_cost(job_id: String) -> float:
+	var located = find_hiring_search(job_id)
+	if located.is_empty():
+		return 0.0
+	var job = located.get("job", {})
+	if not (job is Dictionary):
+		return 0.0
+	return round_money(float(job.get("hire_cost", 0.0)) * 3.0)
+
+
+func complete_hiring_search_immediately(job_id: String, finance_manager = null) -> Dictionary:
+	var located = find_hiring_search(job_id)
+	if located.is_empty():
+		return {"ok": false, "message": "Hľadanie zamestnanca nenájdené."}
+	var section = str(located.get("section", ""))
+	var job = located.get("job", {})
+	if not (job is Dictionary):
+		return {"ok": false, "message": "Hľadanie zamestnanca nenájdené."}
+	if bool(job.get("candidate_ready", false)):
+		return {"ok": true, "message": "", "cost": 0.0, "candidate": get_hiring_candidate_payload(job)}
+	var cost = get_hiring_search_instant_cost(job_id)
+	if cost > 0.0:
+		if finance_manager == null or not finance_manager.has_method("pay_investment"):
+			return {"ok": false, "message": "Financie nie sú dostupné."}
+		if not bool(finance_manager.pay_investment(cost, "Inzerovanie ponuky: " + str(job.get("position", "")))):
+			return {"ok": false, "message": "Nedostatok peňazí na inzerovanie ponuky."}
+	job["candidate_ready"] = true
+	job["candidate_name"] = generate_employee_name(section, str(job.get("position", "")))
+	job["search_ready_timestamp"] = Datum.get_timestamp()
+	var candidate = get_hiring_candidate_payload(job)
+	add_game_log("Inzerovanie ponuky: okamžite nájdený kandidát " + str(job.get("candidate_name", "")) + " - " + str(job.get("position", "")) + " (" + section + ").")
+	print("zamestnanci debug: okamžite nájdený kandidát ", str(job.get("candidate_name", "")), " - ", str(job.get("position", "")), " (", section, "), náklad: ", cost)
+	return {"ok": true, "message": "", "cost": cost, "candidate": candidate}
+
+
 func accept_hiring_candidate(job_id: String) -> Dictionary:
 	var located = find_hiring_search(job_id)
 	if located.is_empty():
@@ -626,7 +683,6 @@ func accept_hiring_candidate(job_id: String) -> Dictionary:
 		"id": generate_employee_id(section, position),
 		"position": position,
 		"name": str(job.get("candidate_name", generate_employee_name(section, position))),
-		"satisfaction": 3.0,
 		"hired_since": format_date_text(start_timestamp),
 		"hired_since_timestamp": start_timestamp
 	}
@@ -2995,6 +3051,15 @@ func format_hours(value: float) -> String:
 	return "%.1f" % rounded
 
 
+func format_workload_hours(value: float) -> String:
+	var rounded = round(value * 10.0) / 10.0
+	if value > 0.0 and rounded <= 0.0:
+		rounded = 0.1
+	if is_equal_approx(rounded, round(rounded)):
+		return str(int(round(rounded)))
+	return "%.1f" % rounded
+
+
 func format_signed_hours(value: float) -> String:
 	if is_equal_approx(value, 0.0):
 		return "0"
@@ -3144,8 +3209,11 @@ func apply_upgrade_effect(effect: Dictionary):
 			var section = str(effect.get("section", ""))
 			var delta = float(effect.get("value", 0.0))
 			var applied = 0
+			add_upgrade_satisfaction_bonus(section, delta)
 			if section != "" and employees_by_section.has(section):
 				for employee in employees_by_section.get(section, []):
+					if not is_employee_dictionary_active_on_date(employee, Datum.get_timestamp()):
+						continue
 					var employee_id = str(employee.get("id", ""))
 					if employee_id != "":
 						apply_employee_satisfaction_delta(section, employee_id, delta, "vylepšenie")

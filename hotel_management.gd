@@ -12,11 +12,18 @@ var pending_external_help_hours = 0.0
 var pending_external_help_cost = 0.0
 var debug_autoplay_active = false
 var debug_auto_assign_enabled = false
+var reservation_auto_assign_mode = AUTO_ASSIGN_MODE_OFF
+var reservation_auto_assign_available_previous = false
+var reservation_auto_assign_ever_unlocked = false
 
 const DEBUG_MONEY_AMOUNT = 100000.0
 const DEBUG_RESERVATION_AMOUNT = 10
 const DEBUG_SIMULATION_DAYS = 30
 const RESERVATION_HISTORY_MONTHS = 3
+const AUTO_ASSIGN_MODE_OFF = "off"
+const AUTO_ASSIGN_MODE_STRICT = "strict"
+const AUTO_ASSIGN_MODE_MANUAL = "manual"
+const AUTO_ASSIGN_MODE_MAXIMIZE = "maximize"
 const EXTERNAL_HELP_HOURLY_BASE_COST = 40.0
 const PRICE_DEMAND_MULTIPLIERS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75]
 const AUTOPLAY_SHIFT_SECTIONS = ["Housekeeping", "Recepcia", "Kuchyňa", "Reštaurácia a bar", "Wellness"]
@@ -251,7 +258,9 @@ func debug_auto_assign_reservations():
 	var reservation_source = get_node_or_null("Rezervacie/Zoznam rezervacii")
 	var assignment_manager = get_assignment_manager()
 	if assignment_manager != null and assignment_manager.has_method("auto_assign_reservations"):
-		var result = assignment_manager.auto_assign_reservations(reservation_source, employees, true)
+		refresh_reservation_auto_assign_availability(Datum.get_timestamp())
+		var mode = AUTO_ASSIGN_MODE_STRICT if reservation_auto_assign_mode == AUTO_ASSIGN_MODE_OFF else reservation_auto_assign_mode
+		var result = assignment_manager.auto_assign_reservations(reservation_source, employees, true, mode)
 		refresh_ui_after_debug_action()
 		debug_message("Auto assign: " + str(int(result.get("assigned", 0))) + " hotové, " + str(int(result.get("partial", 0))) + " čiastočné, " + str(int(result.get("failed", 0))) + " bez izby, " + str(int(result.get("rejected", 0))) + " odmietnuté.")
 	else:
@@ -260,12 +269,15 @@ func debug_auto_assign_reservations():
 
 func debug_toggle_auto_assign_reservations():
 	debug_auto_assign_enabled = not debug_auto_assign_enabled
+	refresh_reservation_auto_assign_availability(Datum.get_timestamp())
 	update_debug_auto_assign_toggle_button()
 	if debug_auto_assign_enabled:
 		debug_message("Auto assign rezervácií: ON")
 		debug_auto_assign_reservations()
 	else:
 		debug_message("Auto assign rezervácií: OFF")
+	if not debug_auto_assign_enabled:
+		refresh_ui_after_debug_action()
 
 
 func update_debug_auto_assign_toggle_button():
@@ -1237,7 +1249,14 @@ func get_next_week_availability_message() -> String:
 
 func get_next_week_blocking_message() -> String:
 	if not is_next_week_button_unlocked():
+		return "Dalsi tyzden sa odomkne po zakupeni recepcie."
+	var technical_arrival_messages = get_technical_arrival_blocking_messages_for_range(Datum.get_timestamp() + 86400, 7)
+	if not technical_arrival_messages.is_empty():
+		return "Neda sa preskocit 7 dni, niektore prichody su na izbe s technickym stavom 0/100:\n" + "\n".join(PackedStringArray(technical_arrival_messages))
+	if not is_next_week_button_unlocked():
 		return "Ďalší týždeň sa odomkne po zakúpení recepcie."
+	if has_unresolved_reservations():
+		return "Najprv vyrieš dnešné nepriradené rezervácie."
 	var departments = get_departments_manager()
 	if departments == null:
 		return "Oddelenia nie sú dostupné."
@@ -1270,22 +1289,29 @@ func process_next_week(ui):
 	var processed = 0
 	var stopped_on_problem = false
 	var stop_message = ""
+	var deferred_reservation_count = 0
 	for index in range(7):
 		var before = Datum.get_timestamp()
-		var target_date = before + 86400
-		var pre_auto_assign_summary = auto_assign_reservations_if_reception_on_duty(target_date)
-		var summary = process_next_day(ui, false, true)
+		var summary = process_next_day(ui, false, true, true)
 		if Datum.get_timestamp() == before:
 			stopped_on_problem = true
 			stop_message = get_current_next_day_blocking_message()
 			break
 		if summary is Dictionary and not summary.is_empty():
-			summary["auto_assigned"] = int(summary.get("auto_assigned", 0)) + int(pre_auto_assign_summary.get("assigned", 0))
-			summary["auto_assign_rejected"] = int(summary.get("auto_assign_rejected", 0)) + int(pre_auto_assign_summary.get("rejected", 0))
+			deferred_reservation_count += int(summary.get("deferred_new_reservations", 0))
 			summaries.append(summary)
 		processed += 1
 
 	if processed > 0:
+		var generated_count = generate_deferred_reservations_for_current_day(deferred_reservation_count)
+		var auto_assign_summary = auto_assign_reservations_if_reception_on_duty(Datum.get_timestamp())
+		if not summaries.is_empty():
+			var last_summary = summaries[summaries.size() - 1]
+			last_summary["new_reservations"] = generated_count
+			last_summary["auto_assigned"] = int(last_summary.get("auto_assigned", 0)) + int(auto_assign_summary.get("assigned", 0))
+			last_summary["auto_assign_rejected"] = int(last_summary.get("auto_assign_rejected", 0)) + int(auto_assign_summary.get("rejected", 0))
+			summaries[summaries.size() - 1] = last_summary
+		refresh_ui_after_deferred_week_generation(ui)
 		var week_summary = build_week_summary(summaries)
 		week_summary["week_processed_days"] = processed
 		if stopped_on_problem and stop_message != "":
@@ -1294,6 +1320,20 @@ func process_next_week(ui):
 			day_processed.emit(week_summary)
 	elif stopped_on_problem and stop_message != "":
 		next_day_blocked.emit(stop_message)
+
+
+func refresh_ui_after_deferred_week_generation(ui):
+	sync_department_reservations()
+	var reservation_source = get_reservation_source()
+	if ui != null:
+		if reservation_source != null and "all_reservations" in reservation_source:
+			ui.reservations = reservation_source.all_reservations
+		if ui.has_method("build_calendar_model"):
+			ui.build_calendar_model()
+		if ui.has_method("refresh_active_view"):
+			ui.refresh_active_view()
+		elif ui.has_method("refresh_all_views"):
+			ui.refresh_all_views()
 
 
 func get_current_next_day_blocking_message() -> String:
@@ -1324,10 +1364,12 @@ func build_week_summary(summaries: Array) -> Dictionary:
 		"kitchen_expense": 0.0,
 		"hiring_candidates": [],
 		"events": [],
+		"room_repair_warnings": [],
 		"housekeeping_deferred_rooms": int(last.get("housekeeping_deferred_rooms", 0)),
 		"housekeeping_deferred_hours": float(last.get("housekeeping_deferred_hours", 0.0))
 	}
 	var finance_notification = {}
+	var repair_warning_rooms = []
 	for summary in summaries:
 		result["earned"] = float(result["earned"]) + float(summary.get("earned", 0.0))
 		for key in ["departures", "arrivals", "reviews", "confirmed_rejections", "confirmed_rejection_reviews", "new_reservations", "auto_assigned", "rejected_removed", "old_removed"]:
@@ -1342,6 +1384,16 @@ func build_week_summary(summaries: Array) -> Dictionary:
 		if day_events is Array:
 			for event in day_events:
 				result["events"].append(event)
+		var repair_warnings = summary.get("room_repair_warnings", [])
+		if repair_warnings is Array:
+			for warning in repair_warnings:
+				if not (warning is Dictionary):
+					continue
+				var room_number = int(warning.get("room", 0))
+				if room_number <= 0 or repair_warning_rooms.has(room_number):
+					continue
+				repair_warning_rooms.append(room_number)
+				result["room_repair_warnings"].append(warning)
 		if summary.has("finance_notification") and summary["finance_notification"] is Dictionary and not summary["finance_notification"].is_empty():
 			finance_notification = summary["finance_notification"]
 	if not finance_notification.is_empty():
@@ -1363,6 +1415,8 @@ func has_unresolved_reservations() -> bool:
 func get_next_day_blocking_messages(ignore_unresolved_reservations := false) -> Array:
 	sync_department_reservations()
 	var messages = []
+	for technical_message in get_technical_arrival_blocking_messages_for_date(Datum.get_timestamp() + 86400):
+		messages.append(technical_message)
 	if not ignore_unresolved_reservations and has_unresolved_reservations():
 		messages.append("Niektoré nové rezervácie ešte nemajú priradenú izbu alebo nie sú odmietnuté.")
 	var departments = get_departments_manager()
@@ -1379,6 +1433,74 @@ func get_next_day_blocking_messages(ignore_unresolved_reservations := false) -> 
 			for message in employee_messages:
 				messages.append("- " + str(message))
 	return messages
+
+
+func get_technical_arrival_blocking_messages_for_range(start_date: int, day_count: int) -> Array:
+	var messages = []
+	for index in range(max(day_count, 0)):
+		var timestamp = start_date + index * 86400
+		for message in get_technical_arrival_blocking_messages_for_date(timestamp):
+			messages.append(format_short_date(timestamp) + ": " + str(message))
+	return messages
+
+
+func get_technical_arrival_blocking_messages_for_date(timestamp: int) -> Array:
+	var reservation_source = get_reservation_source()
+	if reservation_source == null or not ("all_reservations" in reservation_source):
+		return []
+	var rooms = get_rooms_manager()
+	if rooms == null or not rooms.has_method("get_room_technical_condition"):
+		return []
+	var messages = []
+	for reservation in reservation_source.all_reservations:
+		if not (reservation is Dictionary):
+			continue
+		if reservation_source.has_method("is_rejected_reservation") and bool(reservation_source.is_rejected_reservation(reservation)):
+			continue
+		var stay = reservation.get("stay", {})
+		if int(stay.get("arrival", 0)) != timestamp:
+			continue
+		var broken_rooms = []
+		for room_number in get_reservation_assigned_room_numbers(reservation):
+			if is_room_unusable_for_arrival_on_date(int(room_number), timestamp):
+				broken_rooms.append(int(room_number))
+		if broken_rooms.is_empty():
+			continue
+		messages.append("Rezervacia #" + str(int(reservation.get("id", -1))) + " (" + get_reservation_guest_name(reservation) + ") ma prichod na izbu s technickym stavom 0/100: " + join_ints(broken_rooms) + ". Presun izbu, zrus rezervaciu alebo izbu oprav.")
+	return messages
+
+
+func is_room_unusable_for_arrival_on_date(room_number: int, arrival_date: int) -> bool:
+	var rooms = get_rooms_manager()
+	if rooms == null or not rooms.has_method("get_room_technical_condition"):
+		return false
+	var condition = float(rooms.get_room_technical_condition(room_number))
+	if condition <= 0.0:
+		return true
+	var tomorrow = Datum.get_timestamp() + 86400
+	if arrival_date != tomorrow:
+		return false
+	if condition > 1.0:
+		return false
+	return get_occupied_room_numbers_for_night(Datum.get_timestamp()).has(room_number)
+
+
+func get_reservation_guest_name(reservation: Dictionary) -> String:
+	var guest = reservation.get("guest", {})
+	if guest is Dictionary:
+		var first_name = str(guest.get("first_name", "")).strip_edges()
+		var last_name = str(guest.get("last_name", "")).strip_edges()
+		var full_name = (first_name + " " + last_name).strip_edges()
+		if full_name != "":
+			return full_name
+	return "host"
+
+
+func join_ints(values: Array) -> String:
+	var parts = PackedStringArray()
+	for value in values:
+		parts.append(str(int(value)))
+	return ", ".join(parts)
 
 
 func get_next_day_workload_blocking_messages() -> Array:
@@ -1572,15 +1694,7 @@ func process_room_technical_wear_for_night(night_date: int, current_date: int) -
 		return {"worn": [], "low_rooms": [], "newly_closed_rooms": [], "assignment_cleanup": {}}
 	var occupied_rooms = get_occupied_room_numbers_for_night(night_date)
 	var summary = rooms.apply_nightly_wear(occupied_rooms)
-	var closed_rooms = summary.get("newly_closed_rooms", [])
-	if closed_rooms is Array and not closed_rooms.is_empty():
-		var assignment_manager = get_assignment_manager()
-		if assignment_manager != null and assignment_manager.has_method("clear_assignments_for_closed_rooms"):
-			summary["assignment_cleanup"] = assignment_manager.clear_assignments_for_closed_rooms(closed_rooms, current_date)
-		else:
-			summary["assignment_cleanup"] = {}
-	else:
-		summary["assignment_cleanup"] = {}
+	summary["assignment_cleanup"] = {}
 	return summary
 
 
@@ -1908,6 +2022,29 @@ func generate_reservations_for_new_day() -> int:
 	return max(after - before, 0)
 
 
+func defer_reservation_generation_for_new_day() -> int:
+	sync_generator_context()
+	var reservation_source = get_reservation_source()
+	var count = 0
+	if reservation_source != null and reservation_source.has_method("calculate_daily_reservation_count_for_today"):
+		count = int(reservation_source.calculate_daily_reservation_count_for_today())
+	consume_advertisement_day_after_generation()
+	return max(count, 0)
+
+
+func generate_deferred_reservations_for_current_day(amount: int) -> int:
+	if amount <= 0:
+		var reservation_source = get_reservation_source()
+		if reservation_source != null and "today_new_reservations" in reservation_source:
+			reservation_source.today_new_reservations.clear()
+		return 0
+	sync_generator_context()
+	var reservation_source = get_reservation_source()
+	if reservation_source == null or not reservation_source.has_method("generate_reservations_for_today_amount"):
+		return 0
+	return int(reservation_source.generate_reservations_for_today_amount(amount))
+
+
 func consume_advertisement_day_after_generation():
 	var advertisement = get_advertisement_manager()
 	if advertisement != null and advertisement.has_method("consume_day"):
@@ -1938,7 +2075,7 @@ func format_hours(value: float) -> String:
 	return "%.1f" % rounded
 
 
-func process_next_day(ui, emit_summary := true, ignore_unresolved_reservations := false):
+func process_next_day(ui, emit_summary := true, ignore_unresolved_reservations := false, defer_reservation_generation := false):
 	var finance = get_finance_manager()
 	if finance != null and finance.has_method("should_game_over_before_next_day") and bool(finance.should_game_over_before_next_day()):
 		if emit_summary and not debug_autoplay_active:
@@ -2034,8 +2171,15 @@ func process_next_day(ui, emit_summary := true, ignore_unresolved_reservations :
 		print("hotel manager debug: zmazane stare odidene rezervacie: ", old_removed_count)
 
 	sync_generator_daily_reservation_modifiers()
-	var generated_count = generate_reservations_for_new_day()
-	var auto_assign_summary = auto_assign_reservations_if_reception_on_duty(new_date)
+	var generated_count = 0
+	var deferred_generated_count = 0
+	if defer_reservation_generation:
+		deferred_generated_count = defer_reservation_generation_for_new_day()
+	else:
+		generated_count = generate_reservations_for_new_day()
+	var auto_assign_summary = {"assigned": 0, "partial": 0, "failed": 0, "rejected": 0, "enabled": false}
+	if not defer_reservation_generation:
+		auto_assign_summary = auto_assign_reservations_if_reception_on_duty(new_date)
 	var day_event_context = {
 		"old_date": old_date,
 		"new_date": new_date,
@@ -2046,6 +2190,7 @@ func process_next_day(ui, emit_summary := true, ignore_unresolved_reservations :
 		"confirmed_rejections": int(confirmed_rejection_summary.get("count", 0)),
 		"confirmed_rejection_reviews": int(confirmed_rejection_summary.get("reviews", 0)),
 		"new_reservations": generated_count,
+		"deferred_new_reservations": deferred_generated_count,
 		"auto_assigned": int(auto_assign_summary.get("assigned", 0)),
 		"rejected_removed": removed_count,
 		"old_removed": old_removed_count,
@@ -2090,6 +2235,7 @@ func process_next_day(ui, emit_summary := true, ignore_unresolved_reservations :
 		"confirmed_rejections": int(confirmed_rejection_summary.get("count", 0)),
 		"confirmed_rejection_reviews": int(confirmed_rejection_summary.get("reviews", 0)),
 		"new_reservations": generated_count,
+		"deferred_new_reservations": deferred_generated_count,
 		"auto_assigned": int(auto_assign_summary.get("assigned", 0)),
 		"rejected_removed": removed_count,
 		"old_removed": old_removed_count,
@@ -2121,22 +2267,95 @@ func process_hiring_searches_for_date(date: int) -> Array:
 	return employees.process_hiring_searches_for_day(date)
 
 
+func get_reservation_auto_assign_state(timestamp: int = -1) -> Dictionary:
+	var target_timestamp = Datum.get_timestamp() if timestamp < 0 else timestamp
+	var available = refresh_reservation_auto_assign_availability(target_timestamp)
+	var unlocked = has_reservation_auto_assign_been_unlocked()
+	return {
+		"available": available,
+		"unlocked": unlocked,
+		"mode": reservation_auto_assign_mode,
+		"debug_enabled": debug_auto_assign_enabled
+	}
+
+
+func set_reservation_auto_assign_mode(mode: String) -> Dictionary:
+	var available = refresh_reservation_auto_assign_availability(Datum.get_timestamp())
+	if not available:
+		reservation_auto_assign_mode = AUTO_ASSIGN_MODE_OFF
+	else:
+		reservation_auto_assign_mode = normalize_reservation_auto_assign_mode(mode)
+	return get_reservation_auto_assign_state(Datum.get_timestamp())
+
+
+func refresh_reservation_auto_assign_availability(timestamp: int) -> bool:
+	var available = is_reservation_auto_assign_available(timestamp)
+	if available:
+		reservation_auto_assign_ever_unlocked = true
+	if available and not reservation_auto_assign_available_previous and reservation_auto_assign_mode == AUTO_ASSIGN_MODE_OFF:
+		reservation_auto_assign_mode = AUTO_ASSIGN_MODE_STRICT
+	elif not available:
+		reservation_auto_assign_mode = AUTO_ASSIGN_MODE_OFF
+	reservation_auto_assign_available_previous = available
+	return available
+
+
+func has_reservation_auto_assign_been_unlocked() -> bool:
+	if reservation_auto_assign_ever_unlocked or debug_auto_assign_enabled:
+		reservation_auto_assign_ever_unlocked = true
+		return true
+	var employees = get_employees_manager()
+	if employees != null:
+		if employees.has_method("can_auto_assign_reservations") and bool(employees.can_auto_assign_reservations()):
+			reservation_auto_assign_ever_unlocked = true
+			return true
+		if employees.has_method("get_employees"):
+			for employee in employees.get_employees("Recepcia"):
+				if not (employee is Dictionary):
+					continue
+				if bool(employee.get("hiring_pending", false)):
+					continue
+				var employee_id = str(employee.get("id", ""))
+				if employee_id != "" and employees.has_method("is_employee_active_on_date") and not bool(employees.is_employee_active_on_date("Recepcia", employee_id, Datum.get_timestamp())):
+					continue
+				if not bool(employee.get("resigned", false)):
+					reservation_auto_assign_ever_unlocked = true
+					return true
+	return false
+
+
+func is_reservation_auto_assign_available(timestamp: int) -> bool:
+	if debug_auto_assign_enabled:
+		return true
+	var departments = get_departments_manager()
+	if departments != null and departments.has_method("has_receptionist_on_duty"):
+		return bool(departments.has_receptionist_on_duty(timestamp))
+	return false
+
+
+func normalize_reservation_auto_assign_mode(mode: String) -> String:
+	if [AUTO_ASSIGN_MODE_OFF, AUTO_ASSIGN_MODE_STRICT, AUTO_ASSIGN_MODE_MANUAL, AUTO_ASSIGN_MODE_MAXIMIZE].has(mode):
+		return mode
+	return AUTO_ASSIGN_MODE_STRICT
+
+
 func auto_assign_reservations_if_reception_on_duty(timestamp: int) -> Dictionary:
 	var departments = get_departments_manager()
 	var receptionist_on_duty = false
 	if departments != null and departments.has_method("has_receptionist_on_duty"):
 		receptionist_on_duty = bool(departments.has_receptionist_on_duty(timestamp))
-	if not receptionist_on_duty and not debug_auto_assign_enabled:
+	var available = refresh_reservation_auto_assign_availability(timestamp)
+	if not available or reservation_auto_assign_mode == AUTO_ASSIGN_MODE_OFF:
 		return {"assigned": 0, "partial": 0, "failed": 0, "rejected": 0, "enabled": false}
 	var assignment_manager = get_assignment_manager()
 	var reservation_source = get_reservation_source()
 	var employees = get_employees_manager()
 	if assignment_manager == null or not assignment_manager.has_method("auto_assign_reservations"):
 		return {"assigned": 0, "partial": 0, "failed": 0, "rejected": 0, "enabled": false}
-	var result = assignment_manager.auto_assign_reservations(reservation_source, employees, true)
+	var result = assignment_manager.auto_assign_reservations(reservation_source, employees, true, reservation_auto_assign_mode)
 	sync_department_reservations()
 	var source = "debug auto assign" if debug_auto_assign_enabled and not receptionist_on_duty else "recepcia auto assign"
-	print("hotel manager debug: ", source, ", priradene: ", int(result.get("assigned", 0)), ", odmietnute: ", int(result.get("rejected", 0)))
+	print("hotel manager debug: ", source, ", rezim: ", reservation_auto_assign_mode, ", priradene: ", int(result.get("assigned", 0)), ", odmietnute: ", int(result.get("rejected", 0)))
 	return result
 
 func is_first_day_timestamp(timestamp: int) -> bool:

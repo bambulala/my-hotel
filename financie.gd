@@ -23,6 +23,7 @@ const SEASONAL_ANNUAL_GROWTH = 1.04
 const SEASONAL_STEP_YEAR_PERIOD = 3
 const SEASONAL_STEP_GROWTH_MIN = 0.10
 const SEASONAL_STEP_GROWTH_MAX = 0.25
+const HOTEL_CLOSED_ENERGY_RATE = 0.30
 const TAX_RATE = 0.15
 const KITCHEN_COST_RATE = 0.35
 const MEAL_PRICE_MIN_RATIO = 0.0
@@ -62,6 +63,7 @@ const LOAN_PREPAY_WAIT_MONTHS = 3
 const LOAN_NEW_WAIT_MONTHS_AFTER_REPAY = 1
 var reservation_source
 var rooms_manager
+var calendar_manager
 var advertisement_manager
 var employees_manager
 var departments_manager
@@ -115,6 +117,7 @@ func _ready():
 func setup_data_sources():
 	reservation_source = get_node_or_null("/root/HotelManagement/Rezervacie/Zoznam rezervacii")
 	rooms_manager = get_node_or_null("/root/HotelManagement/Izby")
+	calendar_manager = get_node_or_null("/root/HotelManagement/Kalendar")
 	advertisement_manager = get_node_or_null("/root/HotelManagement/Reklama")
 	employees_manager = get_node_or_null("/root/HotelManagement/Zamestnanci")
 	departments_manager = get_node_or_null("/root/HotelManagement/Oddelenia")
@@ -529,10 +532,13 @@ func get_loan_income_detail_lines(year: int, month: int) -> PackedStringArray:
 
 func get_energy_detail_lines(year: int, month: int) -> PackedStringArray:
 	var base = get_energy_base_for_year(year)
-	var expansions = get_energy_expansion_total(year, month)
+	var expansions = get_prorated_energy_expansion_total(year, month, false)
+	var closure_discount = get_hotel_closure_energy_discount(year, month, false)
 	var multiplier = get_maintenance_energy_multiplier()
 	var total = calculate_energy_cost(year, month)
 	var lines = PackedStringArray()
+	if closure_discount > 0.0:
+		lines.append("Zníženie za zatvorený hotel: -" + format_money(closure_discount))
 	lines.append("Základ energií pre rok: " + format_money(base))
 	lines.append("Rozšírenia hotela: " + format_money(expansions))
 	lines.append("Koeficient údržby: x" + str(multiplier))
@@ -546,9 +552,12 @@ func get_seasonal_detail_lines(year: int, month: int) -> PackedStringArray:
 		lines.append("Mimo vykurovacej sezóny: " + format_money(0.0))
 		return lines
 	var base = get_seasonal_base_for_year(year)
-	var expansions = get_seasonal_expansion_total(year, month)
+	var expansions = get_prorated_energy_expansion_total(year, month, true)
+	var closure_discount = get_hotel_closure_energy_discount(year, month, true)
 	var multiplier = get_maintenance_energy_multiplier()
 	var total = calculate_seasonal_energy_cost(year, month)
+	if closure_discount > 0.0:
+		lines.append("Zníženie za zatvorený hotel: -" + format_money(closure_discount))
 	lines.append("Základ kúrenia pre rok: " + format_money(base))
 	lines.append("Rozšírenia hotela: " + format_money(expansions))
 	lines.append("Koeficient údržby: x" + str(multiplier))
@@ -737,11 +746,81 @@ func calculate_employee_contributions(year: int, month: int) -> float:
 
 
 func calculate_energy_cost(year: int, month: int) -> float:
-	return round_money((get_energy_base_for_year(year) + get_energy_expansion_total(year, month)) * get_maintenance_energy_multiplier())
+	return round_money(calculate_daily_energy_cost_before_maintenance(year, month, false) * get_maintenance_energy_multiplier())
 
 
 func calculate_seasonal_energy_cost(year: int, month: int) -> float:
-	return round_money((get_seasonal_base_for_year(year) + get_seasonal_expansion_total(year, month)) * get_maintenance_energy_multiplier())
+	if not is_heating_season(month):
+		return 0.0
+	return round_money(calculate_daily_energy_cost_before_maintenance(year, month, true) * get_maintenance_energy_multiplier())
+
+
+func calculate_daily_energy_cost_before_maintenance(year: int, month: int, seasonal: bool) -> float:
+	var days = max(get_days_in_month(year, month), 1)
+	var base = get_seasonal_base_for_year(year) if seasonal else get_energy_base_for_year(year)
+	var total = 0.0
+	for day in range(1, days + 1):
+		var day_timestamp = create_date(year, month, day)
+		var daily_total = (base + get_energy_expansion_total_for_day(year, month, day, seasonal)) / float(days)
+		if is_hotel_closed_for_energy(day_timestamp):
+			daily_total *= HOTEL_CLOSED_ENERGY_RATE
+		total += daily_total
+	return round_money(total)
+
+
+func get_energy_expansion_total_for_day(year: int, month: int, day: int, seasonal: bool) -> float:
+	var total = 0.0
+	for event in energy_expansion_events:
+		if not is_energy_event_active_on_day(event, year, month, day):
+			continue
+		total += get_seasonal_event_value_for_year(event, year) if seasonal else get_energy_event_value_for_year(event, year)
+	return round_money(total)
+
+
+func is_energy_event_active_on_day(event: Dictionary, year: int, month: int, day: int) -> bool:
+	var target_index = get_month_index(year, month)
+	var start_index = int(event.get("start_month_index", get_month_index(int(event.get("start_year", year)), int(event.get("start_month", month)))))
+	if target_index < start_index:
+		return false
+	if target_index > start_index:
+		return true
+	return day >= get_energy_event_start_day(event)
+
+
+func get_energy_event_start_day(event: Dictionary) -> int:
+	if event.has("start_day"):
+		return clamp(int(event.get("start_day", 1)), 1, 31)
+	if event.has("start_timestamp"):
+		var d = Time.get_datetime_dict_from_unix_time(int(event.get("start_timestamp", 0)))
+		return clamp(int(d.get("day", 1)), 1, 31)
+	return 1
+
+
+func is_hotel_closed_for_energy(timestamp: int) -> bool:
+	if calendar_manager == null:
+		calendar_manager = get_node_or_null("/root/HotelManagement/Kalendar")
+	return calendar_manager != null and calendar_manager.has_method("is_hotel_closed_day") and bool(calendar_manager.is_hotel_closed_day(timestamp))
+
+
+func get_prorated_energy_expansion_total(year: int, month: int, seasonal: bool) -> float:
+	var days = max(get_days_in_month(year, month), 1)
+	var total = 0.0
+	for day in range(1, days + 1):
+		total += get_energy_expansion_total_for_day(year, month, day, seasonal) / float(days)
+	return round_money(total)
+
+
+func get_hotel_closure_energy_discount(year: int, month: int, seasonal: bool) -> float:
+	var days = max(get_days_in_month(year, month), 1)
+	var base = get_seasonal_base_for_year(year) if seasonal else get_energy_base_for_year(year)
+	var discount = 0.0
+	for day in range(1, days + 1):
+		var day_timestamp = create_date(year, month, day)
+		if not is_hotel_closed_for_energy(day_timestamp):
+			continue
+		var daily_total = (base + get_energy_expansion_total_for_day(year, month, day, seasonal)) / float(days)
+		discount += daily_total * (1.0 - HOTEL_CLOSED_ENERGY_RATE)
+	return round_money(discount)
 
 
 func ensure_energy_growth_log_to_year(target_year: int):
@@ -842,28 +921,46 @@ func get_seasonal_event_value_for_year(event: Dictionary, year: int) -> float:
 	return round_money(float(event.get("seasonal_monthly", 0.0)) * year_factor / purchase_factor)
 
 
-func register_room_energy_expansion(room_number: int, opened_new_floor: bool):
+func register_energy_expansion(label: String, energy_monthly: float, seasonal_monthly: float, event_type: String = "custom", metadata: Dictionary = {}) -> Dictionary:
 	var today = Datum.get_date_dict()
 	var year = int(today["year"])
 	var month = int(today["month"])
+	var day = int(today["day"])
+	var event = metadata.duplicate(true)
+	event["type"] = event_type
+	event["label"] = label
+	event["start_year"] = year
+	event["start_month"] = month
+	event["start_day"] = day
+	event["start_timestamp"] = create_date(year, month, day)
+	event["start_month_index"] = get_month_index(year, month)
+	event["energy_monthly"] = round_money(max(float(energy_monthly), 0.0))
+	event["seasonal_monthly"] = round_money(max(float(seasonal_monthly), 0.0))
+	event["energy_purchase_factor"] = get_energy_cumulative_factor(year)
+	event["seasonal_purchase_factor"] = get_seasonal_cumulative_factor(year)
+	energy_expansion_events.append(event)
+	print("financie debug: energia rozsirenie ", label, " od ", year, "-", month, "-", day, ", +", format_money(float(event["energy_monthly"])), " mesacne, sezonne +", format_money(float(event["seasonal_monthly"])), " mesacne")
+	return event.duplicate(true)
+
+
+func register_room_energy_expansion(room_number: int, opened_new_floor: bool):
+	var today = Datum.get_date_dict()
+	var year = int(today["year"])
 	var energy_addition = get_energy_room_cost_for_year(year)
 	var seasonal_addition = get_seasonal_room_cost_for_year(year)
 	if opened_new_floor:
 		energy_addition += get_energy_floor_cost_for_year(year)
 		seasonal_addition += get_seasonal_floor_cost_for_year(year)
-	energy_expansion_events.append({
-		"type": "room",
-		"room_number": room_number,
-		"opened_new_floor": opened_new_floor,
-		"start_year": year,
-		"start_month": month,
-		"start_month_index": get_month_index(year, month),
-		"energy_monthly": round_money(energy_addition),
-		"seasonal_monthly": round_money(seasonal_addition),
-		"energy_purchase_factor": get_energy_cumulative_factor(year),
-		"seasonal_purchase_factor": get_seasonal_cumulative_factor(year)
-	})
-	print("financie debug: energia rozšírenie izba ", room_number, " od ", year, "-", month, ", +", format_money(energy_addition), " mesačne, sezónne +", format_money(seasonal_addition), " mesačne")
+	register_energy_expansion(
+		"Izba " + str(room_number),
+		energy_addition,
+		seasonal_addition,
+		"room",
+		{
+			"room_number": room_number,
+			"opened_new_floor": opened_new_floor
+		}
+	)
 
 
 func get_economy_effect() -> Dictionary:
@@ -1209,6 +1306,17 @@ func get_month_key(year: int, month: int) -> String:
 func get_day_key(timestamp: int) -> String:
 	var d = Time.get_datetime_dict_from_unix_time(timestamp)
 	return "%04d-%02d-%02d" % [int(d["year"]), int(d["month"]), int(d["day"])]
+
+
+func create_date(year: int, month: int, day: int) -> int:
+	return Time.get_unix_time_from_datetime_dict({
+		"year": year,
+		"month": month,
+		"day": day,
+		"hour": 0,
+		"minute": 0,
+		"second": 0
+	})
 
 
 func get_year_from_month_index(month_index: int) -> int:

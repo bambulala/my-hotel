@@ -490,9 +490,13 @@ func get_check_person_minutes_for_slot(slot: String) -> float:
 
 
 func format_hours(value: float) -> String:
+	if zamestnanci != null and zamestnanci.has_method("format_workload_hours"):
+		return str(zamestnanci.format_workload_hours(value))
 	if zamestnanci != null and zamestnanci.has_method("format_hours"):
 		return str(zamestnanci.format_hours(value))
 	var rounded = round(value * 10.0) / 10.0
+	if value > 0.0 and rounded <= 0.0:
+		rounded = 0.1
 	if is_equal_approx(rounded, round(rounded)):
 		return str(int(round(rounded)))
 	return "%.1f" % rounded

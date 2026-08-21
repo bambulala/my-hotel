@@ -873,9 +873,16 @@ func get_empty_maintenance_effect() -> Dictionary:
 
 func format_hours(hours: float) -> String:
 	var employee_manager = get_employee_manager()
+	if employee_manager != null and employee_manager.has_method("format_workload_hours"):
+		return str(employee_manager.format_workload_hours(hours))
 	if employee_manager != null and employee_manager.has_method("format_hours"):
 		return str(employee_manager.format_hours(hours))
-	return "%.1fh" % hours
+	var rounded = round(hours * 10.0) / 10.0
+	if hours > 0.0 and rounded <= 0.0:
+		rounded = 0.1
+	if is_equal_approx(rounded, round(rounded)):
+		return str(int(round(rounded)))
+	return "%.1f" % rounded
 
 
 func round_money(value: float) -> float:

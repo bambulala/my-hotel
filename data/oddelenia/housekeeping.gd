@@ -254,6 +254,23 @@ func get_workload_status(timestamp: int) -> Dictionary:
 	var minimum_remaining = minimum_needed - scheduled
 	var deferrable_hours = float(details.get("deferrable_hours", 0.0))
 	var carried_hours = float(details.get("carried_hours", 0.0))
+	var carried_remaining_after_visible_workload = get_carried_remaining_after_visible_workload(details, scheduled)
+	if remaining <= 0.0 and carried_remaining_after_visible_workload > 0.0:
+		return {
+			"text": format_remaining_workload_hours(carried_remaining_after_visible_workload),
+			"remaining": carried_remaining_after_visible_workload,
+			"covered": true,
+			"warning": true,
+			"needed": needed,
+			"minimum_needed": minimum_needed,
+			"scheduled": scheduled,
+			"deferred_rooms": 0,
+			"deferred_hours": carried_remaining_after_visible_workload,
+			"carried_hours": carried_hours,
+			"tooltip": "ostava " + format_remaining_workload_hours(carried_remaining_after_visible_workload) + " prenesenych hodin upratovania",
+			"color": Color(0.48, 0.78, 0.42),
+			"deferred_ok": true
+		}
 	if remaining <= 0.0:
 		return {
 			"text": "ok",
@@ -287,7 +304,7 @@ func get_workload_status(timestamp: int) -> Dictionary:
 				"tooltip": ""
 			}
 		return {
-			"text": "ok! (" + format_hours(deferred_hours) + ")",
+			"text": format_remaining_workload_hours(deferred_hours),
 			"remaining": remaining,
 			"covered": true,
 			"warning": true,
@@ -297,10 +314,11 @@ func get_workload_status(timestamp: int) -> Dictionary:
 			"deferred_rooms": deferred_rooms,
 			"deferred_hours": deferred_hours,
 			"carried_hours": carried_hours,
-			"tooltip": "ostava " + format_hours(deferred_hours) + " hodin upratovania do dalsieho dna",
-			"color": Color(1.0, 0.58, 0.58)
+			"tooltip": "ostava " + format_remaining_workload_hours(deferred_hours) + " hodin upratovania do dalsieho dna",
+			"color": Color(0.48, 0.78, 0.42),
+			"deferred_ok": true
 		}
-	var text = format_hours(remaining)
+	var text = format_remaining_workload_hours(remaining)
 	if carried_hours > 0.0:
 		text += " (" + format_hours(carried_hours) + ")"
 	return {
@@ -438,9 +456,12 @@ func calculate_deferred_room_count(details: Dictionary, scheduled: float) -> int
 
 
 func calculate_deferred_work(details: Dictionary, scheduled: float) -> Dictionary:
+	var carried_remaining_after_visible_workload = get_carried_remaining_after_visible_workload(details, scheduled)
+	if carried_remaining_after_visible_workload > 0.0 and scheduled + 0.001 >= float(details.get("total_needed", 0.0)):
+		return build_carried_deferred_work(details, carried_remaining_after_visible_workload)
 	var deferrable_rooms = details.get("deferrable_rooms", [])
 	if not (deferrable_rooms is Array) or deferrable_rooms.is_empty():
-		return {"count": 0, "hours": 0.0, "rooms": []}
+		return {"count": 0, "hours": 0.0, "rooms": [], "hours_by_room": {}}
 	var base_hours = float(details.get("base_hours", 0.0))
 	var nondeferrable_hours = float(details.get("nondeferrable_hours", 0.0))
 	var hours_after_mandatory = max(0.0, scheduled - base_hours - nondeferrable_hours)
@@ -457,7 +478,53 @@ func calculate_deferred_work(details: Dictionary, scheduled: float) -> Dictionar
 		else:
 			deferred_rooms.append(int(room_number))
 			deferred_hours += room_hours
-	return {"count": deferred_rooms.size(), "hours": deferred_hours, "rooms": deferred_rooms}
+	return {"count": deferred_rooms.size(), "hours": deferred_hours, "rooms": deferred_rooms, "hours_by_room": get_deferred_hours_by_room(deferred_rooms, hours_by_room)}
+
+
+func get_carried_remaining_after_visible_workload(details: Dictionary, scheduled: float) -> float:
+	var carried_hours = float(details.get("carried_hours", 0.0))
+	if carried_hours <= 0.0:
+		return 0.0
+	var visible_remaining = float(details.get("total_needed", 0.0)) - scheduled
+	if visible_remaining > 0.0:
+		return carried_hours
+	return max(carried_hours + visible_remaining, 0.0)
+
+
+func build_carried_deferred_work(details: Dictionary, carried_remaining_hours: float) -> Dictionary:
+	var carried_rooms = details.get("carried_rooms", [])
+	if not (carried_rooms is Array) or carried_rooms.is_empty():
+		return {"count": 0, "hours": 0.0, "rooms": [], "hours_by_room": {}}
+	var hours_by_room = details.get("deferrable_hours_by_room", {})
+	var carried_total = float(details.get("carried_hours", 0.0))
+	var carried_cleaned = max(carried_total - carried_remaining_hours, 0.0)
+	var deferred_rooms = []
+	var deferred_hours_by_room = {}
+	var deferred_hours = 0.0
+	for raw_room_number in carried_rooms:
+		var room_number = int(raw_room_number)
+		var room_key = str(room_number)
+		var room_hours = float(hours_by_room.get(room_key, get_departure_room_hours())) if hours_by_room is Dictionary else get_departure_room_hours()
+		if carried_cleaned >= room_hours:
+			carried_cleaned -= room_hours
+			continue
+		var remaining_room_hours = room_hours - carried_cleaned
+		carried_cleaned = 0.0
+		if remaining_room_hours <= 0.0:
+			continue
+		deferred_rooms.append(room_number)
+		deferred_hours_by_room[room_key] = remaining_room_hours
+		deferred_hours += remaining_room_hours
+	return {"count": deferred_rooms.size(), "hours": deferred_hours, "rooms": deferred_rooms, "hours_by_room": deferred_hours_by_room}
+
+
+func get_deferred_hours_by_room(deferred_rooms: Array, source_hours_by_room) -> Dictionary:
+	var result = {}
+	for raw_room_number in deferred_rooms:
+		var room_number = int(raw_room_number)
+		var room_key = str(room_number)
+		result[room_key] = float(source_hours_by_room.get(room_key, get_departure_room_hours())) if source_hours_by_room is Dictionary else get_departure_room_hours()
+	return result
 
 
 func sort_deferrable_rooms_for_cleaning(deferrable_rooms: Array, carried_rooms: Array) -> Array:
@@ -489,7 +556,8 @@ func process_day(timestamp: int) -> Dictionary:
 	var deferred_count = int(deferred_work.get("count", 0))
 	var deferred_hours = float(deferred_work.get("hours", 0.0))
 	var deferred_rooms = deferred_work.get("rooms", [])
-	var hours_by_room = details.get("deferrable_hours_by_room", {})
+	var deferred_hours_by_room = deferred_work.get("hours_by_room", {})
+	var hours_by_room = deferred_hours_by_room if deferred_hours_by_room is Dictionary and not deferred_hours_by_room.is_empty() else details.get("deferrable_hours_by_room", {})
 	var next_dirty = {}
 	for room_number in deferred_rooms:
 		var room_key = str(int(room_number))
@@ -694,9 +762,22 @@ func is_rejected_reservation(reservation: Dictionary) -> bool:
 
 
 func format_hours(hours: float) -> String:
+	if zamestnanci != null and zamestnanci.has_method("format_workload_hours"):
+		return str(zamestnanci.format_workload_hours(hours))
 	if zamestnanci != null and zamestnanci.has_method("format_hours"):
 		return str(zamestnanci.format_hours(hours))
-	return "%.1fh" % hours
+	var rounded = round(hours * 10.0) / 10.0
+	if hours > 0.0 and rounded <= 0.0:
+		rounded = 0.1
+	if is_equal_approx(rounded, round(rounded)):
+		return str(int(round(rounded)))
+	return "%.1f" % rounded
+
+
+func format_remaining_workload_hours(hours: float) -> String:
+	if hours > 0.0 and round(hours * 10.0) / 10.0 <= 0.0:
+		return "0.1"
+	return format_hours(hours)
 
 
 func apply_upgrade_effect(effect: Dictionary):

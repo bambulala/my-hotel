@@ -104,11 +104,12 @@ func setup_room_subfilter_row(frame: Node):
 	for option in get_room_subfilter_options():
 		var button = Button.new()
 		button.text = str(option["label"])
-		button.custom_minimum_size = Vector2(128 if str(option["key"]).begins_with("bed_") else 88, 24)
+		var option_key = str(option["key"])
+		button.custom_minimum_size = Vector2(128 if option_key.begins_with("bed_") else 108 if option_key.begins_with("view_") else 88, 24)
 		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(Callable(self, "_on_room_subfilter_pressed").bind(str(option["key"])))
+		button.pressed.connect(Callable(self, "_on_room_subfilter_pressed").bind(option_key))
 		subfilter_row.add_child(button)
-		calendar_subfilter_buttons[str(option["key"])] = button
+		calendar_subfilter_buttons[option_key] = button
 	update_room_subfilter_buttons()
 
 
@@ -132,6 +133,8 @@ func get_room_subfilter_options() -> Array:
 	if calendar_room_filter == "double":
 		options.insert(1, {"key": "bed_double", "label": "manželské postele"})
 		options.insert(2, {"key": "bed_separate", "label": "oddelené postele"})
+		options.append({"key": "view_mountain", "label": "výhľad hory"})
+		options.append({"key": "view_valley", "label": "výhľad dolina"})
 	return options
 
 
@@ -238,6 +241,10 @@ func calendar_room_matches_filter(room: Dictionary) -> bool:
 			return str(room.get("type", "")) == "double" and bool(room.get("double_bed", false))
 		"bed_separate":
 			return str(room.get("type", "")) == "double" and not bool(room.get("double_bed", false))
+		"view_mountain":
+			return str(room.get("type", "")) == "double" and bool(room.get("mountain_view", false))
+		"view_valley":
+			return str(room.get("type", "")) == "double" and not bool(room.get("mountain_view", false))
 		_:
 			return true
 
@@ -765,10 +772,6 @@ func get_occupied_room_count_for_day(timestamp: int) -> int:
 	var occupied = {}
 	for segment in get_segments_for_day(timestamp):
 		occupied[int(segment.get("room_number", 0))] = true
-	if is_hotel_closed_day(timestamp):
-		for room in get_unlocked_calendar_rooms():
-			var room_number = int(room.get("number", 0))
-			occupied[room_number] = true
 	return occupied.size()
 
 
@@ -1146,7 +1149,7 @@ func show_room_detail_popup(room_number: int, source_button: Button):
 	title.add_theme_color_override("font_color", Color(0.96, 0.96, 0.94))
 	content.add_child(title)
 
-	add_room_type_row(content, room)
+	add_room_upgrade_row(content, room)
 	add_room_detail_row(content, "Poschodie", str(room.get("floor", "?")))
 	add_room_detail_row(content, "Kapacita", str(room.get("capacity", "?")) + " osoby")
 	add_room_bed_row(content, room)
@@ -1187,7 +1190,7 @@ func reopen_room_detail_popup(room_number: int, popup_position: Vector2i):
 	title.add_theme_color_override("font_color", Color(0.96, 0.96, 0.94))
 	content.add_child(title)
 
-	add_room_type_row(content, room)
+	add_room_upgrade_row(content, room)
 	add_room_detail_row(content, "Poschodie", str(room.get("floor", "?")))
 	add_room_detail_row(content, "Kapacita", str(room.get("capacity", "?")) + " osoby")
 	add_room_bed_row(content, room)
@@ -1200,20 +1203,18 @@ func reopen_room_detail_popup(room_number: int, popup_position: Vector2i):
 	lock_popup_size(room_detail_popup, popup_position, ROOM_DETAIL_POPUP_SIZE)
 
 
-func add_room_type_row(parent: Node, room: Dictionary):
+func add_room_upgrade_row(parent: Node, room: Dictionary):
 	var finance = get_finance_manager()
 	var room_number = int(room.get("number", 0))
-	var value = format_room_type_detail(room) + "\n" + str(room.get("category", "standard")) + " lvl " + str(room.get("level", 1))
-	var row = create_room_detail_row_base("Typ", value, 42)
+	var upgrade_label = get_next_room_level_label(room)
+	var row = create_room_detail_row_base("Vylepšenie", upgrade_label if upgrade_label != "" else "max")
 	parent.add_child(row)
 	if finance == null:
 		return
 	if finance.has_method("is_room_max_level") and bool(finance.is_room_max_level(room)):
-		add_room_row_note(row, "max")
 		return
 	var cost = get_room_upgrade_cost(room_number)
-	var upgrade_label = get_next_room_level_label(room)
-	var button = create_room_popup_button((upgrade_label if upgrade_label != "" else "vylepšiť") + " " + format_finance_money(cost))
+	var button = create_room_popup_button("vylepšiť " + format_finance_money(cost))
 	button.disabled = finance.current_balance < cost or not can_upgrade_room_level(room)
 	var block_reason = get_room_upgrade_block_reason(room)
 	if block_reason != "":
@@ -1543,7 +1544,7 @@ func is_room_closed(room: Dictionary) -> bool:
 
 
 func is_room_technical_warning(room: Dictionary) -> bool:
-	return float(room.get("technical_condition", 100.0)) < 15.0
+	return float(room.get("technical_condition", 100.0)) <= 10.0
 
 
 func draw_lock_icon(canvas: Control, rect: Rect2):

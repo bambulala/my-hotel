@@ -620,6 +620,8 @@ func round_money(value: float) -> float:
 
 func format_hours(hours: float) -> String:
 	var rounded = round(hours * 10.0) / 10.0
+	if hours > 0.0 and rounded <= 0.0:
+		rounded = 0.1
 	if is_equal_approx(rounded, round(rounded)):
 		return str(int(round(rounded)))
 	return "%.1f" % rounded

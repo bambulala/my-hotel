@@ -16,6 +16,9 @@ const UPGRADE_FILES = {
 const COST_BASIC = "B"
 const COST_ROOMS = "I"
 const COST_EMPLOYEES = "Z"
+const REQUIREMENT_BRIGADIER_BY_POSITION = {
+	"Housekeeping|chyžná": "brigádnik housekeeping"
+}
 
 var upgrades_by_department = {}
 var upgrades_by_id = {}
@@ -191,6 +194,21 @@ func get_upgrade_lock_reason(upgrade: Dictionary) -> String:
 		var departments_night = get_departments_manager()
 		if departments_night != null and departments_night.has_method("is_reception_night_shift_unlocked") and not bool(departments_night.is_reception_night_shift_unlocked()):
 			return "Vyžaduje vylepšenie nonstop recepcia."
+	if requirements.has("min_active_employees"):
+		var employee_requirements = requirements["min_active_employees"]
+		if employee_requirements is Dictionary:
+			employee_requirements = [employee_requirements]
+		if employee_requirements is Array:
+			for employee_requirement in employee_requirements:
+				if not (employee_requirement is Dictionary):
+					continue
+				var required_section = str(employee_requirement.get("section", ""))
+				var required_position = str(employee_requirement.get("position", ""))
+				var required_count = int(employee_requirement.get("count", 0))
+				var include_brigadiers = bool(employee_requirement.get("include_brigadiers_for_position", false))
+				var current_count = get_active_employee_count_for_requirement(required_section, required_position, include_brigadiers)
+				if current_count < required_count:
+					return "Vyžaduje min. %d aktívnych zamestnancov: %s (%s). Aktuálne máš %d." % [required_count, required_position, required_section, current_count]
 	if requirements.has("manual_lock_reason"):
 		return str(requirements["manual_lock_reason"])
 	return ""
@@ -289,6 +307,41 @@ func get_employee_count() -> int:
 			fallback_active_count += 1
 		return fallback_active_count
 	return 0
+
+
+func get_active_employee_count_for_requirement(section: String, position: String, include_brigadiers_for_position := false) -> int:
+	var employees = get_employees_manager()
+	if employees == null or not employees.has_method("get_all_employee_entries"):
+		return 0
+	var count = 0
+	var today = Datum.get_timestamp()
+	for entry in employees.get_all_employee_entries():
+		if not (entry is Dictionary):
+			continue
+		var entry_section = str(entry.get("section", ""))
+		if section != "" and entry_section != section:
+			continue
+		var employee = entry.get("employee", {})
+		if not (employee is Dictionary):
+			continue
+		if employees.has_method("is_employee_dictionary_active_on_date"):
+			if not bool(employees.is_employee_dictionary_active_on_date(employee, today)):
+				continue
+		if not employee_matches_requirement_position(entry_section, employee, position, include_brigadiers_for_position):
+			continue
+		count += 1
+	return count
+
+
+func employee_matches_requirement_position(section: String, employee: Dictionary, position: String, include_brigadiers_for_position := false) -> bool:
+	var employee_position = str(employee.get("position", ""))
+	if position == "" or employee_position == position:
+		return true
+	if include_brigadiers_for_position:
+		var brigadier_position = str(REQUIREMENT_BRIGADIER_BY_POSITION.get(section + "|" + position, ""))
+		if brigadier_position != "" and employee_position == brigadier_position:
+			return true
+	return false
 
 
 func get_general_price_multiplier(year := -1) -> float:

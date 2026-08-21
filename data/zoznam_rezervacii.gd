@@ -1,6 +1,8 @@
 extends Node
 
 const ROOM_DETAILING_REVIEW_CHANCE_BONUS = 0.10
+const SECONDS_PER_DAY = 86400
+const HOTEL_CLOSURE_RESERVATION_LOSS_CHANCE = 0.50
 
 var all_reservations = []
 var today_new_reservations = []
@@ -64,9 +66,7 @@ func generate_reservations_for_today(include_start_boost = false):
 	if not prepare_generator_for_generation():
 		return 0
 	var amount = generator.gen_daily_reservation_count()
-	for i in range(amount):
-		var reservation = generator.gen_res(false, false)
-		add_reservation(reservation)
+	generate_exact_reservation_count(amount, false)
 	if include_start_boost and not start_boost_used:
 		generate_start_boost_reservations()
 		start_boost_used = true
@@ -74,12 +74,38 @@ func generate_reservations_for_today(include_start_boost = false):
 	return today_new_reservations.size()
 
 
+func calculate_daily_reservation_count_for_today() -> int:
+	today_new_reservations.clear()
+	if not prepare_generator_for_generation():
+		return 0
+	return int(generator.gen_daily_reservation_count())
+
+
+func generate_reservations_for_today_amount(amount: int) -> int:
+	today_new_reservations.clear()
+	if not prepare_generator_for_generation():
+		return 0
+	generate_exact_reservation_count(amount, false)
+	print_new_reservations()
+	return today_new_reservations.size()
+
+
+func generate_exact_reservation_count(amount: int, debug_output := false):
+	for i in range(max(amount, 0)):
+		var reservation = generator.gen_res(false, debug_output)
+		reservation = prepare_generated_reservation_for_display(reservation)
+		if not reservation.is_empty():
+			add_reservation(reservation)
+
+
 func generate_start_boost_reservations():
 	for i in range(START_BOOST_RESERVATION_COUNT):
 		var reservation = generator.gen_res(false, false)
 		var arrival_day = START_BOOST_ARRIVAL_MIN_DAY + (i % (START_BOOST_ARRIVAL_MAX_DAY - START_BOOST_ARRIVAL_MIN_DAY + 1))
 		set_reservation_arrival_day(reservation, START_BOOST_YEAR, START_BOOST_MONTH, arrival_day)
-		add_reservation(reservation)
+		reservation = prepare_generated_reservation_for_display(reservation)
+		if not reservation.is_empty():
+			add_reservation(reservation)
 	print("zoznam rezervácií debug: štartovací boost +", START_BOOST_RESERVATION_COUNT, " rezervácií, príchody ", START_BOOST_ARRIVAL_MIN_DAY, ".-", START_BOOST_ARRIVAL_MAX_DAY, ".", START_BOOST_MONTH, ".", START_BOOST_YEAR)
 
 
@@ -91,10 +117,77 @@ func add_reservation(reservation: Dictionary):
 
 func set_reservation_arrival_day(reservation: Dictionary, year: int, month: int, day: int):
 	var arrival = create_date(year, month, day)
+	set_reservation_arrival_timestamp(reservation, arrival)
+
+
+func set_reservation_arrival_timestamp(reservation: Dictionary, arrival: int):
 	var nights = int(reservation.get("stay", {}).get("nights", 1))
 	reservation["stay"]["arrival"] = arrival
-	reservation["stay"]["departure"] = arrival + max(nights, 1) * 86400
-	reservation["stay"]["arrival_offset"] = int((arrival - Datum.get_timestamp()) / 86400)
+	reservation["stay"]["departure"] = arrival + max(nights, 1) * SECONDS_PER_DAY
+	reservation["stay"]["arrival_offset"] = int((arrival - Datum.get_timestamp()) / SECONDS_PER_DAY)
+
+
+func prepare_generated_reservation_for_display(reservation: Dictionary) -> Dictionary:
+	if reservation.is_empty():
+		return {}
+	var calendar = get_calendar_manager()
+	if not reservation_overlaps_hotel_closure(calendar, reservation):
+		return reservation
+	var original_arrival = int(reservation.get("stay", {}).get("arrival", 0))
+	if randf() < HOTEL_CLOSURE_RESERVATION_LOSS_CHANCE:
+		release_generated_reservation_id(reservation)
+		print("zoznam rezervacii debug: rezervacia #", reservation.get("id", "?"), " sa nezobrazila pre zatvoreny hotel")
+		return {}
+	var replacement_arrival = find_open_arrival_for_reservation(reservation, calendar)
+	if replacement_arrival <= 0:
+		release_generated_reservation_id(reservation)
+		print("zoznam rezervacii debug: rezervacia #", reservation.get("id", "?"), " nema otvoreny nahradny termin")
+		return {}
+	set_reservation_arrival_timestamp(reservation, replacement_arrival)
+	print("zoznam rezervacii debug: rezervacia #", reservation.get("id", "?"), " presunuta kvoli zatvoreniu hotela: ", original_arrival, " -> ", replacement_arrival)
+	return reservation
+
+
+func get_calendar_manager():
+	return get_node_or_null("/root/HotelManagement/Kalendar")
+
+
+func reservation_overlaps_hotel_closure(calendar, reservation: Dictionary) -> bool:
+	if calendar == null or not ("hotel_closed_days" in calendar) or calendar.hotel_closed_days.is_empty():
+		return false
+	if not calendar.has_method("get_hotel_closure_slots"):
+		return false
+	var reservation_slots = get_reservation_slots(reservation)
+	for day_key in calendar.hotel_closed_days.keys():
+		if slots_overlap(reservation_slots, calendar.get_hotel_closure_slots(int(day_key))):
+			return true
+	return false
+
+
+func find_open_arrival_for_reservation(reservation: Dictionary, calendar) -> int:
+	var max_offset = 75
+	if generator != null and generator.has_method("get_max_arrival_range_days"):
+		max_offset = max(int(generator.get_max_arrival_range_days()), 1)
+	var valid_arrivals = []
+	for offset in range(1, max_offset + 1):
+		var candidate_arrival = Datum.get_timestamp() + offset * SECONDS_PER_DAY
+		var candidate = reservation.duplicate(true)
+		set_reservation_arrival_timestamp(candidate, candidate_arrival)
+		if not reservation_overlaps_hotel_closure(calendar, candidate):
+			valid_arrivals.append(candidate_arrival)
+	if valid_arrivals.is_empty():
+		return 0
+	return int(valid_arrivals.pick_random())
+
+
+func release_generated_reservation_id(reservation: Dictionary):
+	if generator == null or not ("next_reservation_id" in generator):
+		return
+	var reservation_id = int(reservation.get("id", -1))
+	if reservation_id > 0 and int(generator.next_reservation_id) == reservation_id + 1:
+		generator.next_reservation_id = reservation_id
+	if "last_reservation" in generator and generator.last_reservation is Dictionary and int(generator.last_reservation.get("id", -1)) == reservation_id:
+		generator.last_reservation = {}
 
 
 func debug_generate_reservations(amount: int):
@@ -103,7 +196,9 @@ func debug_generate_reservations(amount: int):
 		return
 	for i in range(max(amount, 0)):
 		var reservation = generator.gen_res(false, false)
-		add_reservation(reservation)
+		reservation = prepare_generated_reservation_for_display(reservation)
+		if not reservation.is_empty():
+			add_reservation(reservation)
 	print("zoznam rezervácií debug: debug vygenerovaných rezervácií: ", today_new_reservations.size())
 	print_new_reservations()
 

@@ -2,29 +2,29 @@
     {
         "id":  "1.1",
         "department":  "Housekeeping",
+        "title":  "Denné upratovanie",
         "parents":  [
                         "1"
                     ],
-        "title":  "Denné upratovanie",
         "cost":  {
                      "category":  "B",
                      "base":  100
                  },
         "effects":  [
                         {
-                            "value":  3,
                             "target":  "rooms",
-                            "type":  "price_bonus_flat"
+                            "type":  "price_bonus_flat",
+                            "value":  3
                         }
                     ]
     },
     {
         "id":  "1.1.1",
         "department":  "Housekeeping",
+        "title":  "Dolaďovanie izieb",
         "parents":  [
                         "1.1"
                     ],
-        "title":  "Dolaďovanie izieb",
         "cost":  {
                      "category":  "B",
                      "base":  500
@@ -47,10 +47,10 @@
     {
         "id":  "1.2",
         "department":  "Housekeeping",
-        "parents":  [
-                        "1.1"
-                    ],
         "title":  "Labute z uterákov",
+        "parents":  [
+                        "1.8.3"
+                    ],
         "cost":  {
                      "category":  "Z",
                      "base":  50,
@@ -58,25 +58,25 @@
                  },
         "effects":  [
                         {
-                            "value":  0.01,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  0.01666667,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.2.1",
         "department":  "Housekeeping",
+        "title":  "Romantická výzdoba na požiadanie",
         "parents":  [
                         "1.2"
                     ],
-        "title":  "Romantická výzdoba na požiadanie",
         "cost":  {
                      "category":  "I",
                      "base":  300,
@@ -84,31 +84,43 @@
                  },
         "effects":  [
                         {
-                            "value":  0.015,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.015
                         },
                         {
-                            "value":  0.005,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.03333333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  0.01666667,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "extras",
+                            "section":  "Housekeeping",
+                            "type":  "unlock_housekeeping_room_service_extra",
+                            "extra_id":  "housekeeping_1_2_1",
+                            "category":  "minibar_room_service",
+                            "chance":  0.01,
+                            "min_price":  3,
+                            "max_price":  3,
+                            "price_step":  0.1,
+                            "inflation":  true
                         }
                     ]
     },
     {
         "id":  "1.2.2",
         "department":  "Housekeeping",
+        "title":  "Prémiová dekorácia izby",
         "parents":  [
                         "1.2.1",
                         "1.1.1"
                     ],
-        "title":  "Prémiová dekorácia izby",
         "cost":  {
                      "category":  "I",
                      "base":  500,
@@ -116,25 +128,14 @@
                  },
         "effects":  [
                         {
-                            "value":  0.025,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.025
                         },
                         {
-                            "value":  0.005,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
-                            "value":  0.08333333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
-                        },
-                        {
-                            "value":  0.2,
-                            "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
                         },
                         {
                             "target":  "housekeeping",
@@ -150,10 +151,10 @@
     {
         "id":  "1.3",
         "department":  "Housekeeping",
+        "title":  "Complimentary voda",
         "parents":  [
                         "1.1"
                     ],
-        "title":  "Complimentary voda",
         "cost":  {
                      "category":  "I",
                      "base":  100,
@@ -161,29 +162,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.005,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.005
                         },
                         {
-                            "value":  0.001,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.001
                         },
                         {
-                            "value":  0.35,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.35
                         }
                     ]
     },
     {
         "id":  "1.3.1",
         "department":  "Housekeeping",
+        "title":  "Compl. sladké privítanie",
         "parents":  [
                         "1.3"
                     ],
-        "title":  "Compl. sladké privítanie",
         "cost":  {
                      "category":  "I",
                      "base":  350,
@@ -191,19 +192,19 @@
                  },
         "effects":  [
                         {
-                            "value":  0.007,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0069999999999999993
                         },
                         {
-                            "value":  0.002,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.5,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.5
                         }
                     ],
         "requirements":  {
@@ -213,10 +214,10 @@
     {
         "id":  "1.3.2",
         "department":  "Housekeeping",
+        "title":  "Comp. prémiová minerálka",
         "parents":  [
                         "1.3.1"
                     ],
-        "title":  "Comp. prémiová minerálka",
         "cost":  {
                      "category":  "I",
                      "base":  450,
@@ -224,19 +225,19 @@
                  },
         "effects":  [
                         {
-                            "value":  0.01,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
                         },
                         {
-                            "value":  0.003,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.003
                         },
                         {
-                            "value":  1,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  1
                         }
                     ],
         "requirements":  {
@@ -246,10 +247,10 @@
     {
         "id":  "1.3.3",
         "department":  "Housekeeping",
+        "title":  "Comp. ovocná misa",
         "parents":  [
                         "1.3.2"
                     ],
-        "title":  "Comp. ovocná misa",
         "cost":  {
                      "category":  "I",
                      "base":  600,
@@ -257,35 +258,35 @@
                  },
         "effects":  [
                         {
-                            "value":  0.015,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.015
                         },
                         {
-                            "value":  0.005,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.03333333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  0.01666667,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "value":  2.5,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  2.5
                         }
                     ]
     },
     {
         "id":  "1.3.4",
         "department":  "Housekeeping",
+        "title":  "Compl. sekt na izbe",
         "parents":  [
                         "1.3.3"
                     ],
-        "title":  "Compl. sekt na izbe",
         "cost":  {
                      "category":  "I",
                      "base":  1500,
@@ -293,25 +294,19 @@
                  },
         "effects":  [
                         {
-                            "value":  0.02,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.02
                         },
                         {
-                            "value":  0.008,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01666667,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
-                        },
-                        {
-                            "value":  4,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  4
                         }
                     ],
         "requirements":  {
@@ -321,10 +316,10 @@
     {
         "id":  "1.4",
         "department":  "Housekeeping",
+        "title":  "Mydlo na izbe",
         "parents":  [
                         "1.1"
                     ],
-        "title":  "Mydlo na izbe",
         "cost":  {
                      "category":  "I",
                      "base":  50,
@@ -332,24 +327,24 @@
                  },
         "effects":  [
                         {
-                            "value":  0.002,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.02,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.02
                         }
                     ]
     },
     {
         "id":  "1.4.1",
         "department":  "Housekeeping",
+        "title":  "Tekuté mydlo na izbe",
         "parents":  [
                         "1.4"
                     ],
-        "title":  "Tekuté mydlo na izbe",
         "cost":  {
                      "category":  "I",
                      "base":  60,
@@ -357,29 +352,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0025,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0025
                         },
                         {
-                            "value":  0.001,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.001
                         },
                         {
-                            "value":  0.06,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.06
                         }
                     ]
     },
     {
         "id":  "1.4.2",
         "department":  "Housekeeping",
+        "title":  "Prírodné mydlo na izbe",
         "parents":  [
                         "1.4.1"
                     ],
-        "title":  "Prírodné mydlo na izbe",
         "cost":  {
                      "category":  "I",
                      "base":  90,
@@ -387,29 +382,32 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0035,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0034999999999999996
                         },
                         {
-                            "value":  0.002,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.1,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.1
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
     },
     {
         "id":  "1.4.3",
         "department":  "Housekeeping",
+        "title":  "Luxusné mydlo na izbe",
         "parents":  [
                         "1.4.2"
                     ],
-        "title":  "Luxusné mydlo na izbe",
         "cost":  {
                      "category":  "I",
                      "base":  180,
@@ -417,29 +415,62 @@
                  },
         "effects":  [
                         {
-                            "value":  0.006,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.006
                         },
                         {
-                            "value":  0.004,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
                         },
                         {
-                            "value":  0.2,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.2
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.4.4",
+        "department":  "Housekeeping",
+        "title":  "Drahší toaletný papier",
+        "parents":  [
+                        "1.4"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  60,
+                     "per_room":  0.1
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.002
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.001
+                        },
+                        {
+                            "target":  "finance",
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.02
                         }
                     ]
     },
     {
         "id":  "1.4.5",
         "department":  "Housekeeping",
+        "title":  "Lacný šampón na vlasy",
         "parents":  [
                         "1.4"
                     ],
-        "title":  "Lacný šampón na vlasy",
         "cost":  {
                      "category":  "I",
                      "base":  70,
@@ -447,29 +478,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.004,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
                         },
                         {
-                            "value":  0.002,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.07,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.07
                         }
                     ]
     },
     {
         "id":  "1.4.6",
         "department":  "Housekeeping",
+        "title":  "Klasický šampón na vlasy",
         "parents":  [
                         "1.4.5"
                     ],
-        "title":  "Klasický šampón na vlasy",
         "cost":  {
                      "category":  "I",
                      "base":  110,
@@ -477,29 +508,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0055,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0055000000000000005
                         },
                         {
-                            "value":  0.003,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.003
                         },
                         {
-                            "value":  0.09,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.09
                         }
                     ]
     },
     {
         "id":  "1.4.7",
         "department":  "Housekeeping",
+        "title":  "Prírodný šampón na vlasy",
         "parents":  [
                         "1.4.6"
                     ],
-        "title":  "Prírodný šampón na vlasy",
         "cost":  {
                      "category":  "I",
                      "base":  180,
@@ -507,29 +538,32 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0075,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0075
                         },
                         {
-                            "value":  0.005,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
                         },
                         {
-                            "value":  0.02,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.02
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
     },
     {
         "id":  "1.4.8",
         "department":  "Housekeeping",
+        "title":  "Luxusný šampón na vlasy",
         "parents":  [
                         "1.4.7"
                     ],
-        "title":  "Luxusný šampón na vlasy",
         "cost":  {
                      "category":  "I",
                      "base":  320,
@@ -537,29 +571,32 @@
                  },
         "effects":  [
                         {
-                            "value":  0.012,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.012
                         },
                         {
-                            "value":  0.008,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
                         },
                         {
-                            "value":  0.4,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.4
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
     },
     {
         "id":  "1.4.9",
         "department":  "Housekeeping",
+        "title":  "Lacný sprchový gél",
         "parents":  [
                         "1.4"
                     ],
-        "title":  "Lacný sprchový gél",
         "cost":  {
                      "category":  "I",
                      "base":  80,
@@ -567,29 +604,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0045,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0045000000000000005
                         },
                         {
-                            "value":  0.002,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.08,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.08
                         }
                     ]
     },
     {
         "id":  "1.4.10",
         "department":  "Housekeeping",
+        "title":  "Klasický sprchový gél",
         "parents":  [
                         "1.4.9"
                     ],
-        "title":  "Klasický sprchový gél",
         "cost":  {
                      "category":  "I",
                      "base":  130,
@@ -597,29 +634,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.006,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.006
                         },
                         {
-                            "value":  0.003,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.003
                         },
                         {
-                            "value":  0.1,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.1
                         }
                     ]
     },
     {
         "id":  "1.4.11",
         "department":  "Housekeeping",
+        "title":  "Prírodný sprchový gél",
         "parents":  [
                         "1.4.10"
                     ],
-        "title":  "Prírodný sprchový gél",
         "cost":  {
                      "category":  "I",
                      "base":  220,
@@ -627,29 +664,32 @@
                  },
         "effects":  [
                         {
-                            "value":  0.008,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
                         },
                         {
-                            "value":  0.005,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
                         },
                         {
-                            "value":  0.15,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.15
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
     },
     {
         "id":  "1.4.12",
         "department":  "Housekeeping",
+        "title":  "Luxusný sprchový gél",
         "parents":  [
                         "1.4.11"
                     ],
-        "title":  "Luxusný sprchový gél",
         "cost":  {
                      "category":  "I",
                      "base":  380,
@@ -657,31 +697,34 @@
                  },
         "effects":  [
                         {
-                            "value":  0.013,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.013000000000000001
                         },
                         {
-                            "value":  0.009,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.009
                         },
                         {
-                            "value":  0.4,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.4
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
     },
     {
         "id":  "1.4.13",
         "department":  "Housekeeping",
+        "title":  "Krém na ruky",
         "parents":  [
                         "1.4",
                         "1.4.5",
                         "1.4.9"
                     ],
-        "title":  "Krém na ruky",
         "cost":  {
                      "category":  "I",
                      "base":  150,
@@ -689,29 +732,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.008,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
                         },
                         {
-                            "value":  0.006,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
                         },
                         {
-                            "value":  0.15,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.15
                         }
                     ]
     },
     {
         "id":  "1.4.14",
         "department":  "Housekeeping",
+        "title":  "Prírodný krém na ruky",
         "parents":  [
                         "1.4.13"
                     ],
-        "title":  "Prírodný krém na ruky",
         "cost":  {
                      "category":  "I",
                      "base":  260,
@@ -719,29 +762,32 @@
                  },
         "effects":  [
                         {
-                            "value":  0.009,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0090000000000000011
                         },
                         {
-                            "value":  0.007,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.007
                         },
                         {
-                            "value":  0.35,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.35
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
     },
     {
         "id":  "1.4.15",
         "department":  "Housekeeping",
+        "title":  "Luxusný krém na ruky",
         "parents":  [
                         "1.4.14"
                     ],
-        "title":  "Luxusný krém na ruky",
         "cost":  {
                      "category":  "I",
                      "base":  450,
@@ -749,29 +795,32 @@
                  },
         "effects":  [
                         {
-                            "value":  0.011,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.011000000000000001
                         },
                         {
-                            "value":  0.008,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
                         },
                         {
-                            "value":  0.5,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.5
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
     },
     {
         "id":  "1.4.16",
         "department":  "Housekeeping",
+        "title":  "Telové mlieko",
         "parents":  [
                         "1.4.13"
                     ],
-        "title":  "Telové mlieko",
         "cost":  {
                      "category":  "I",
                      "base":  180,
@@ -779,29 +828,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.008,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
                         },
                         {
-                            "value":  0.006,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
                         },
                         {
-                            "value":  0.3,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.3
                         }
                     ]
     },
     {
         "id":  "1.4.17",
         "department":  "Housekeeping",
+        "title":  "Prírodné telové mlieko",
         "parents":  [
                         "1.4.16"
                     ],
-        "title":  "Prírodné telové mlieko",
         "cost":  {
                      "category":  "I",
                      "base":  300,
@@ -809,29 +858,32 @@
                  },
         "effects":  [
                         {
-                            "value":  0.01,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
                         },
                         {
-                            "value":  0.008,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
                         },
                         {
-                            "value":  0.4,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.4
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
     },
     {
         "id":  "1.4.18",
         "department":  "Housekeeping",
+        "title":  "Luxusné telové mlieko",
         "parents":  [
                         "1.4.17"
                     ],
-        "title":  "Luxusné telové mlieko",
         "cost":  {
                      "category":  "I",
                      "base":  520,
@@ -839,25 +891,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.013,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.013000000000000001
                         },
                         {
-                            "value":  0.009,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.009
                         },
                         {
-                            "value":  0.6,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.6
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
     },
     {
         "id":  "1.4.19",
         "department":  "Housekeeping",
+        "title":  "Kúpacia čiapka",
         "parents":  [
                         "1.4.2",
                         "1.4.7",
@@ -865,7 +921,6 @@
                         "1.4.13",
                         "1.4.16"
                     ],
-        "title":  "Kúpacia čiapka",
         "cost":  {
                      "category":  "I",
                      "base":  120,
@@ -873,30 +928,33 @@
                  },
         "effects":  [
                         {
-                            "value":  0.004,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
                         },
                         {
-                            "value":  0.003,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.003
                         },
                         {
-                            "value":  0.05,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.05
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
     },
     {
         "id":  "1.4.20",
         "department":  "Housekeeping",
+        "title":  "Vatové tampóny",
         "parents":  [
                         "1.4.1",
                         "1.4.5"
                     ],
-        "title":  "Vatové tampóny",
         "cost":  {
                      "category":  "I",
                      "base":  90,
@@ -904,29 +962,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.003,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.003
                         },
                         {
-                            "value":  0.002,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.01,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.01
                         }
                     ]
     },
     {
         "id":  "1.4.21",
         "department":  "Housekeeping",
+        "title":  "Vatové tyčinky",
         "parents":  [
                         "1.4.20"
                     ],
-        "title":  "Vatové tyčinky",
         "cost":  {
                      "category":  "I",
                      "base":  90,
@@ -934,29 +992,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.003,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.003
                         },
                         {
-                            "value":  0.002,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.01,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.01
                         }
                     ]
     },
     {
         "id":  "1.4.22",
         "department":  "Housekeeping",
+        "title":  "Kozmetický set",
         "parents":  [
                         "1.4.13"
                     ],
-        "title":  "Kozmetický set",
         "cost":  {
                      "category":  "I",
                      "base":  350,
@@ -964,29 +1022,29 @@
                  },
         "effects":  [
                         {
-                            "value":  0.012,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.012
                         },
                         {
-                            "value":  0.008,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
                         },
                         {
-                            "value":  0.5,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.5
                         }
                     ]
     },
     {
         "id":  "1.4.23",
         "department":  "Housekeeping",
+        "title":  "Luxusný kozmetický set",
         "parents":  [
                         "1.4.22"
                     ],
-        "title":  "Luxusný kozmetický set",
         "cost":  {
                      "category":  "I",
                      "base":  800,
@@ -994,29 +1052,32 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0245,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0245
                         },
                         {
-                            "value":  0.01,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.01
                         },
                         {
-                            "value":  0.9,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.9
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
     },
     {
         "id":  "1.5",
         "department":  "Housekeeping",
+        "title":  "Káva a čaj na izbe",
         "parents":  [
                         "1.1"
                     ],
-        "title":  "Káva a čaj na izbe",
         "cost":  {
                      "category":  "I",
                      "base":  800,
@@ -1024,20 +1085,20 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0035,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0034999999999999996
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.00833333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  0.00833333,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "value":  0.05,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.05
                         }
                     ],
         "requirements":  {
@@ -1047,10 +1108,10 @@
     {
         "id":  "1.5.1",
         "department":  "Housekeeping",
+        "title":  "Dopĺňanie minibaru",
         "parents":  [
                         "1.5"
                     ],
-        "title":  "Dopĺňanie minibaru",
         "cost":  {
                      "category":  "I",
                      "base":  600,
@@ -1058,25 +1119,25 @@
                  },
         "effects":  [
                         {
-                            "value":  0.004,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  0.01666667,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.5.2",
         "department":  "Housekeeping",
+        "title":  "Nealkoholické nápoje",
         "parents":  [
                         "1.5.1"
                     ],
-        "title":  "Nealkoholické nápoje",
         "cost":  {
                      "category":  "I",
                      "base":  700,
@@ -1084,14 +1145,14 @@
                  },
         "effects":  [
                         {
-                            "value":  0.005,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.005
                         },
                         {
-                            "value":  0.2,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.2
                         },
                         {
                             "target":  "extras",
@@ -1099,9 +1160,10 @@
                             "type":  "unlock_housekeeping_room_service_extra",
                             "extra_id":  "housekeeping_1_5_2",
                             "category":  "minibar_room_service",
-                            "chance_per_room":  0.2,
-                            "min":  0.5,
-                            "max":  1,
+                            "chance":  0.2,
+                            "min_price":  0.5,
+                            "max_price":  1,
+                            "price_step":  0.1,
                             "inflation":  true
                         }
                     ]
@@ -1109,10 +1171,10 @@
     {
         "id":  "1.5.3",
         "department":  "Housekeeping",
+        "title":  "Alkoholické nápoje",
         "parents":  [
                         "1.5.2"
                     ],
-        "title":  "Alkoholické nápoje",
         "cost":  {
                      "category":  "I",
                      "base":  1200,
@@ -1120,14 +1182,14 @@
                  },
         "effects":  [
                         {
-                            "value":  0.007,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0069999999999999993
                         },
                         {
-                            "value":  0.6,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.6
                         },
                         {
                             "target":  "extras",
@@ -1135,9 +1197,10 @@
                             "type":  "unlock_housekeeping_room_service_extra",
                             "extra_id":  "housekeeping_1_5_3",
                             "category":  "minibar_room_service",
-                            "chance_per_room":  0.1,
-                            "min":  1.5,
-                            "max":  3,
+                            "chance":  0.1,
+                            "min_price":  1.5,
+                            "max_price":  3,
+                            "price_step":  0.1,
                             "inflation":  true
                         }
                     ]
@@ -1145,10 +1208,10 @@
     {
         "id":  "1.5.4",
         "department":  "Housekeeping",
+        "title":  "Snacky a sladkosti",
         "parents":  [
                         "1.5.3"
                     ],
-        "title":  "Snacky a sladkosti",
         "cost":  {
                      "category":  "I",
                      "base":  900,
@@ -1156,14 +1219,14 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0075,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0075
                         },
                         {
-                            "value":  0.35,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.35
                         },
                         {
                             "target":  "extras",
@@ -1171,9 +1234,10 @@
                             "type":  "unlock_housekeeping_room_service_extra",
                             "extra_id":  "housekeeping_1_5_4",
                             "category":  "minibar_room_service",
-                            "chance_per_room":  0.15,
-                            "min":  0.5,
-                            "max":  1.2,
+                            "chance":  0.15,
+                            "min_price":  0.5,
+                            "max_price":  1.2,
+                            "price_step":  0.1,
                             "inflation":  true
                         }
                     ]
@@ -1181,42 +1245,42 @@
     {
         "id":  "1.5.5",
         "department":  "Housekeeping",
+        "title":  "Studené občerstvenie na izbu",
         "parents":  [
                         "1.5.4"
                     ],
-        "title":  "Studené občerstvenie na izbu",
         "cost":  {
                      "category":  "B",
                      "base":  1800
                  },
         "effects":  [
                         {
-                            "value":  0.01,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
                         }
                     ],
         "requirements":  {
-                             "department_unlocked":  "Reštaurácia a bar",
-                             "manual_lock_reason":  "zatiaľ uzamknuté ako coming soon"
+                             "manual_lock_reason":  "zatiaľ uzamknuté ako coming soon",
+                             "department_unlocked":  "Reštaurácia a bar"
                          }
     },
     {
         "id":  "1.5.6",
         "department":  "Housekeeping",
+        "title":  "Teplé jedlá na izbu",
         "parents":  [
                         "1.5.5"
                     ],
-        "title":  "Teplé jedlá na izbu",
         "cost":  {
                      "category":  "B",
                      "base":  3500
                  },
         "effects":  [
                         {
-                            "value":  0.012,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.012
                         }
                     ],
         "requirements":  {
@@ -1226,76 +1290,79 @@
     {
         "id":  "1.5.7",
         "department":  "Housekeeping",
+        "title":  "Raňajky servírované na izbu",
         "parents":  [
                         "1.5.6"
                     ],
-        "title":  "Raňajky servírované na izbu",
         "cost":  {
                      "category":  "B",
                      "base":  2500
                  },
         "effects":  [
                         {
-                            "value":  0.009,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0090000000000000011
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
     },
     {
         "id":  "1.5.8",
         "department":  "Housekeeping",
+        "title":  "Rozšírené room service menu",
         "parents":  [
                         "1.5.7"
                     ],
-        "title":  "Rozšírené room service menu",
         "cost":  {
                      "category":  "B",
                      "base":  3000
                  },
         "effects":  [
                         {
-                            "value":  0.008,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
                         }
                     ]
     },
     {
         "id":  "1.5.9",
         "department":  "Housekeeping",
+        "title":  "Expresné doručenie objednávok",
         "parents":  [
                         "1.5.8"
                     ],
-        "title":  "Expresné doručenie objednávok",
         "cost":  {
                      "category":  "B",
                      "base":  4500
                  },
         "effects":  [
                         {
-                            "value":  0.008,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
                         }
                     ]
     },
     {
         "id":  "1.5.10",
         "department":  "Housekeeping",
+        "title":  "Celodenný room service",
         "parents":  [
                         "1.5.9"
                     ],
-        "title":  "Celodenný room service",
         "cost":  {
                      "category":  "B",
                      "base":  6000
                  },
         "effects":  [
                         {
-                            "value":  0.008,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
                         }
                     ],
         "requirements":  {
@@ -1305,19 +1372,19 @@
     {
         "id":  "1.5.11",
         "department":  "Housekeeping",
+        "title":  "Nočný room service",
         "parents":  [
                         "1.5.10"
                     ],
-        "title":  "Nočný room service",
         "cost":  {
                      "category":  "B",
                      "base":  9000
                  },
         "effects":  [
                         {
-                            "value":  0.008,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
                         }
                     ],
         "requirements":  {
@@ -1327,19 +1394,19 @@
     {
         "id":  "1.5.12",
         "department":  "Housekeeping",
+        "title":  "VIP room service",
         "parents":  [
                         "1.5.11"
                     ],
-        "title":  "VIP room service",
         "cost":  {
                      "category":  "B",
                      "base":  12000
                  },
         "effects":  [
                         {
-                            "value":  0.01,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
                         }
                     ],
         "requirements":  {
@@ -1349,10 +1416,10 @@
     {
         "id":  "1.6",
         "department":  "Housekeeping",
+        "title":  "Základné pracovné oblečenie",
         "parents":  [
                         "1.1"
                     ],
-        "title":  "Základné pracovné oblečenie",
         "cost":  {
                      "category":  "Z",
                      "base":  200,
@@ -1360,25 +1427,25 @@
                  },
         "effects":  [
                         {
-                            "value":  0.001,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.001
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.01,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.1",
         "department":  "Housekeeping",
+        "title":  "Základná pracovná obuv",
         "parents":  [
                         "1.6"
                     ],
-        "title":  "Základná pracovná obuv",
         "cost":  {
                      "category":  "Z",
                      "base":  250,
@@ -1386,25 +1453,37 @@
                  },
         "effects":  [
                         {
-                            "value":  0.001,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.001
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.01,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.2",
         "department":  "Housekeeping",
+        "title":  "Hotelová uniforma housekeepingu",
         "parents":  [
                         "1.6.1"
                     ],
-        "title":  "Hotelová uniforma housekeepingu",
         "cost":  {
                      "category":  "Z",
                      "base":  350,
@@ -1412,30 +1491,30 @@
                  },
         "effects":  [
                         {
-                            "value":  0.002,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.002,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.002
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.01,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.3",
         "department":  "Housekeeping",
+        "title":  "Pohodlná pracovná obuv",
         "parents":  [
                         "1.6.2"
                     ],
-        "title":  "Pohodlná pracovná obuv",
         "cost":  {
                      "category":  "Z",
                      "base":  450,
@@ -1443,43 +1522,43 @@
                  },
         "effects":  [
                         {
-                            "value":  0.002,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.002
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.015,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.015,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.05,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.00416667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
                             "value":  -0.00833333,
+                            "section":  "Housekeeping"
+                        },
+                        {
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.03333333,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.4",
         "department":  "Housekeeping",
+        "title":  "Profesionálna uniforma housekeepingu",
         "parents":  [
                         "1.6.3"
                     ],
-        "title":  "Profesionálna uniforma housekeepingu",
         "cost":  {
                      "category":  "Z",
                      "base":  600,
@@ -1487,42 +1566,48 @@
                  },
         "effects":  [
                         {
-                            "value":  0.002,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.004,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.015,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.015,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.05,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.00833333,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.03333333,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.10",
         "department":  "Housekeeping",
+        "title":  "Základný upratovací vozík",
         "parents":  [
                         "1.6"
                     ],
-        "title":  "Základný upratovací vozík",
         "cost":  {
                      "category":  "Z",
                      "base":  300,
@@ -1530,37 +1615,37 @@
                  },
         "effects":  [
                         {
-                            "value":  0.003,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.003
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
                             "value":  -0.03333333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.00416667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.00833333,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.05,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.03333333,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.11",
         "department":  "Housekeeping",
+        "title":  "Vozík s oddelenými priehradkami",
         "parents":  [
                         "1.6.10"
                     ],
-        "title":  "Vozík s oddelenými priehradkami",
         "cost":  {
                      "category":  "Z",
                      "base":  450,
@@ -1568,37 +1653,37 @@
                  },
         "effects":  [
                         {
-                            "value":  0.004,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.08333333,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_fix_hours_delta",
                             "value":  -0.05,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
-                            "value":  -0.00833333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
-                            "value":  -0.06666667,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.12",
         "department":  "Housekeeping",
+        "title":  "Ergonomický upratovací vozík",
         "parents":  [
                         "1.6.11"
                     ],
-        "title":  "Ergonomický upratovací vozík",
         "cost":  {
                      "category":  "Z",
                      "base":  650,
@@ -1606,43 +1691,43 @@
                  },
         "effects":  [
                         {
-                            "value":  0.005,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.005
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.01,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.05833333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.16666667,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.03333333,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.08333333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.1,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.13",
         "department":  "Housekeeping",
+        "title":  "Modulárny servisný vozík",
         "parents":  [
                         "1.6.12"
                     ],
-        "title":  "Modulárny servisný vozík",
         "cost":  {
                      "category":  "Z",
                      "base":  900,
@@ -1650,37 +1735,37 @@
                  },
         "effects":  [
                         {
-                            "value":  0.006,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.006
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.08333333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.25,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.05,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.11666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.13333333,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.20",
         "department":  "Housekeeping",
+        "title":  "Základný hotelový vysávač",
         "parents":  [
                         "1.6"
                     ],
-        "title":  "Základný hotelový vysávač",
         "cost":  {
                      "category":  "Z",
                      "base":  400,
@@ -1688,42 +1773,42 @@
                  },
         "effects":  [
                         {
-                            "value":  0.0035,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0034999999999999996
                         },
                         {
-                            "value":  0.003,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.003
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.00833333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.00833333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.00833333,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_fix_hours_delta",
                             "value":  -0.03333333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.21",
         "department":  "Housekeeping",
+        "title":  "Tichý hotelový vysávač",
         "parents":  [
                         "1.6.20"
                     ],
-        "title":  "Tichý hotelový vysávač",
         "cost":  {
                      "category":  "Z",
                      "base":  600,
@@ -1731,36 +1816,42 @@
                  },
         "effects":  [
                         {
-                            "value":  0.004,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
                         },
                         {
-                            "value":  0.003,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.003
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
                             "value":  -0.03333333,
+                            "section":  "Housekeeping"
+                        },
+                        {
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.00833333,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.03333333,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.22",
         "department":  "Housekeeping",
+        "title":  "Batériový profesionálny vysávač",
         "parents":  [
                         "1.6.21"
                     ],
-        "title":  "Batériový profesionálny vysávač",
         "cost":  {
                      "category":  "Z",
                      "base":  850,
@@ -1768,42 +1859,42 @@
                  },
         "effects":  [
                         {
-                            "value":  0.005,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.005
                         },
                         {
-                            "value":  0.004,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.025,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
-                            "value":  -0.00833333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
                             "value":  -0.05,
+                            "section":  "Housekeeping"
+                        },
+                        {
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.05,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.23",
         "department":  "Housekeeping",
+        "title":  "Priemyselný vysávač",
         "parents":  [
                         "1.6.22"
                     ],
-        "title":  "Priemyselný vysávač",
         "cost":  {
                      "category":  "Z",
                      "base":  1100,
@@ -1811,43 +1902,44 @@
                  },
         "effects":  [
                         {
-                            "value":  0.006,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.006
                         },
                         {
-                            "value":  0.005,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.03333333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
-                            "value":  -0.00833333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
                             "value":  -0.06666667,
+                            "section":  "Housekeeping"
+                        },
+                        {
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  -0.03333333,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.06666667,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.6.24",
         "department":  "Housekeeping",
+        "title":  "Profesionálny tepovač",
         "parents":  [
                         "1.6.23",
-                        "1.6.13"
+                        "1.6.13",
+                        "1.2.2"
                     ],
-        "title":  "Profesionálny tepovač",
         "cost":  {
                      "category":  "Z",
                      "base":  1400,
@@ -1855,14 +1947,14 @@
                  },
         "effects":  [
                         {
-                            "value":  0.007,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0069999999999999993
                         },
                         {
-                            "value":  0.006,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
                         },
                         {
                             "target":  "housekeeping",
@@ -1876,371 +1968,371 @@
     {
         "id":  "1.6.30",
         "department":  "Housekeeping",
+        "title":  "Profesionálne čistiace prostriedky",
         "parents":  [
                         "1.6"
                     ],
-        "title":  "Profesionálne čistiace prostriedky",
         "cost":  {
                      "category":  "I",
                      "base":  250
                  },
         "effects":  [
                         {
-                            "value":  0.0035,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0034999999999999996
                         },
                         {
-                            "value":  0.004,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
                             "value":  -0.00833333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_fix_hours_delta",
                             "value":  -0.01666667,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "section":  "Housekeeping"
                         },
                         {
-                            "value":  0.02,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.02
                         },
                         {
-                            "value":  0.04,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.04
                         }
                     ]
     },
     {
         "id":  "1.6.31",
         "department":  "Housekeeping",
+        "title":  "Koncentrované čistiace prostriedky",
         "parents":  [
                         "1.6.30"
                     ],
-        "title":  "Koncentrované čistiace prostriedky",
         "cost":  {
                      "category":  "I",
                      "base":  350
                  },
         "effects":  [
                         {
-                            "value":  0.0045,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0045000000000000005
                         },
                         {
-                            "value":  0.004,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
-                        },
-                        {
-                            "section":  "Housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
                             "value":  -0.01666667,
+                            "section":  "Housekeeping"
+                        },
+                        {
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.03333333,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "value":  0.03,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.03
                         },
                         {
-                            "value":  0.05,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.05
                         }
                     ]
     },
     {
         "id":  "1.6.32",
         "department":  "Housekeeping",
+        "title":  "Špecializované kúpeľňové prostriedky",
         "parents":  [
                         "1.6.31"
                     ],
-        "title":  "Špecializované kúpeľňové prostriedky",
         "cost":  {
                      "category":  "I",
                      "base":  450
                  },
         "effects":  [
                         {
-                            "value":  0.0055,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0055000000000000005
                         },
                         {
-                            "value":  0.005,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
                             "value":  -0.025,
+                            "section":  "Housekeeping"
+                        },
+                        {
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.05,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
-                        },
-                        {
-                            "value":  0.04,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.04
                         },
                         {
-                            "value":  0.07,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.07
                         }
                     ]
     },
     {
         "id":  "1.6.33",
         "department":  "Housekeeping",
+        "title":  "Ekologické čistiace prostriedky",
         "parents":  [
                         "1.6.32"
                     ],
-        "title":  "Ekologické čistiace prostriedky",
         "cost":  {
                      "category":  "I",
                      "base":  550
                  },
         "effects":  [
                         {
-                            "value":  0.0065,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0065000000000000006
                         },
                         {
-                            "value":  0.005,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
                         },
                         {
-                            "value":  0.04,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.04
                         },
                         {
-                            "value":  0.09,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.09
                         }
                     ]
     },
     {
         "id":  "1.6.34",
         "department":  "Housekeeping",
+        "title":  "Biologicky rozložiteľné prostriedky",
         "parents":  [
                         "1.6.33"
                     ],
-        "title":  "Biologicky rozložiteľné prostriedky",
         "cost":  {
                      "category":  "I",
                      "base":  700
                  },
         "effects":  [
                         {
-                            "value":  0.0075,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.0075
                         },
                         {
-                            "value":  0.006,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
                         },
                         {
-                            "value":  0.05,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.05
                         },
                         {
-                            "value":  0.11,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.11
                         }
                     ]
     },
     {
         "id":  "1.6.35",
         "department":  "Housekeeping",
+        "title":  "Profesionálne leštenie povrchov",
         "parents":  [
                         "1.6.34"
                     ],
-        "title":  "Profesionálne leštenie povrchov",
         "cost":  {
                      "category":  "I",
                      "base":  850
                  },
         "effects":  [
                         {
-                            "value":  0.006,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.006
                         },
                         {
-                            "value":  0.004,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  0.01666667,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "value":  0.05,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.05
                         },
                         {
-                            "value":  0.1,
                             "target":  "finance",
-                            "type":  "room_night_fixed_cost_delta"
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  0.1
                         }
                     ]
     },
     {
         "id":  "1.6.40",
         "department":  "Housekeeping",
+        "title":  "Jemná vôňa na hotelových chodbách",
         "parents":  [
                         "1.6.13",
                         "1.6.24",
                         "1.6.35"
                     ],
-        "title":  "Jemná vôňa na hotelových chodbách",
         "cost":  {
                      "category":  "I",
                      "base":  350
                  },
         "effects":  [
                         {
-                            "value":  0.004,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
                         },
                         {
-                            "value":  0.001,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.001
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  0.01666667,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "value":  0.01,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.01
                         }
                     ]
     },
     {
         "id":  "1.6.41",
         "department":  "Housekeeping",
+        "title":  "Prémiová vôňa spoločných priestorov",
         "parents":  [
                         "1.6.40"
                     ],
-        "title":  "Prémiová vôňa spoločných priestorov",
         "cost":  {
                      "category":  "I",
                      "base":  550
                  },
         "effects":  [
                         {
-                            "value":  0.005,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.005
                         },
                         {
-                            "value":  0.002,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.002
                         },
                         {
-                            "value":  0.01,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.01
                         }
                     ]
     },
     {
         "id":  "1.6.42",
         "department":  "Housekeeping",
+        "title":  "Signature vôňa hotela",
         "parents":  [
                         "1.6.41"
                     ],
-        "title":  "Signature vôňa hotela",
         "cost":  {
                      "category":  "I",
                      "base":  850
                  },
         "effects":  [
                         {
-                            "value":  0.006,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.006
                         },
                         {
-                            "value":  0.004,
                             "target":  "ratings",
-                            "type":  "review_rating_shift_delta"
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
                         },
                         {
-                            "value":  0.01,
                             "target":  "finance",
-                            "type":  "room_night_variable_cost_delta"
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.01
                         }
                     ]
     },
     {
         "id":  "1.7",
         "department":  "Housekeeping",
+        "title":  "Zázemie zamestnancov",
         "parents":  [
                         "1.1"
                     ],
-        "title":  "Zázemie zamestnancov",
         "cost":  {
                      "category":  "B",
                      "base":  800
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.05,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.05,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.1",
         "department":  "Housekeeping",
+        "title":  "Šatne pre zamestnancov",
         "parents":  [
                         "1.7"
                     ],
-        "title":  "Šatne pre zamestnancov",
         "cost":  {
                      "category":  "Z",
                      "base":  500,
@@ -2248,26 +2340,26 @@
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.06,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.06,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.05,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.05,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.1.1",
         "department":  "Housekeeping",
+        "title":  "Uzamykateľné skrinky",
         "parents":  [
                         "1.7.1"
                     ],
-        "title":  "Uzamykateľné skrinky",
         "cost":  {
                      "category":  "Z",
                      "base":  300,
@@ -2275,20 +2367,20 @@
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.07,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.07,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.1.2",
         "department":  "Housekeeping",
+        "title":  "Sušiareň pracovných odevov",
         "parents":  [
                         "1.7.1.1"
                     ],
-        "title":  "Sušiareň pracovných odevov",
         "cost":  {
                      "category":  "Z",
                      "base":  450,
@@ -2296,271 +2388,282 @@
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.08,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.08,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.1.3",
         "department":  "Housekeeping",
+        "title":  "Samostatné sprchy pre personál",
         "parents":  [
                         "1.7.1.2"
                     ],
-        "title":  "Samostatné sprchy pre personál",
         "cost":  {
                      "category":  "Z",
                      "base":  900
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.09,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.09,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.2",
         "department":  "Housekeeping",
-        "parents":  [
-                        "1.7.1.3"
-                    ],
         "title":  "Oddychová miestnosť",
+        "parents":  [
+                        "1.7.1"
+                    ],
         "cost":  {
                      "category":  "B",
                      "base":  1200
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.1,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.1,
+                            "section":  "Housekeeping"
                         }
-                    ]
+                    ],
+        "requirements":  {
+                             "min_active_employees":  [
+                                                          {
+                                                              "section":  "Housekeeping",
+                                                              "position":  "chyžná",
+                                                              "count":  3,
+                                                              "include_brigadiers_for_position":  true
+                                                          }
+                                                      ]
+                         }
     },
     {
         "id":  "1.7.2.1",
         "department":  "Housekeeping",
+        "title":  "Pohodlné sedenie",
         "parents":  [
                         "1.7.2"
                     ],
-        "title":  "Pohodlné sedenie",
         "cost":  {
                      "category":  "B",
                      "base":  450
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.07,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.07,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.2.2",
         "department":  "Housekeeping",
+        "title":  "Klimatizovaná oddychová miestnosť",
         "parents":  [
                         "1.7.2.1"
                     ],
-        "title":  "Klimatizovaná oddychová miestnosť",
         "cost":  {
                      "category":  "B",
                      "base":  850
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.1,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.1,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.2.3",
         "department":  "Housekeeping",
+        "title":  "Televízor a relax zóna",
         "parents":  [
                         "1.7.2.2"
                     ],
-        "title":  "Televízor a relax zóna",
         "cost":  {
                      "category":  "B",
                      "base":  700
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.08,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.08,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.3",
         "department":  "Housekeeping",
-        "parents":  [
-                        "1.7.2.3"
-                    ],
         "title":  "Káva zdarma",
+        "parents":  [
+                        "1.7.1"
+                    ],
         "cost":  {
                      "category":  "B",
                      "base":  350
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.1,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.1,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
                             "value":  -0.00833333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.3.1",
         "department":  "Housekeeping",
-        "parents":  [
-                        "1.7.3"
-                    ],
         "title":  "Kávovar s kvalitnou kávou",
+        "parents":  [
+                        "1.7.3",
+                        "1.7.2"
+                    ],
         "cost":  {
                      "category":  "B",
                      "base":  700
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.08,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.08,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.3.2",
         "department":  "Housekeeping",
+        "title":  "Nealkoholické nápoje",
         "parents":  [
                         "1.7.3.1"
                     ],
-        "title":  "Nealkoholické nápoje",
         "cost":  {
                      "category":  "B",
                      "base":  500
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.1,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.1,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.3.3",
         "department":  "Housekeeping",
+        "title":  "Ovocie a zdravé občerstvenie",
         "parents":  [
                         "1.7.3.2"
                     ],
-        "title":  "Ovocie a zdravé občerstvenie",
         "cost":  {
                      "category":  "B",
                      "base":  700
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.1,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.1,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
                             "value":  -0.00833333,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_departure_hours_delta"
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
                             "value":  -0.00416667,
-                            "target":  "housekeeping",
-                            "type":  "housekeeping_stay_hours_delta"
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.3.4",
         "department":  "Housekeeping",
+        "title":  "Kuchynka pre zamestnancov",
         "parents":  [
                         "1.7.3.3"
                     ],
-        "title":  "Kuchynka pre zamestnancov",
         "cost":  {
                      "category":  "B",
                      "base":  1200
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.1,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.1,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.4",
         "department":  "Housekeeping",
+        "title":  "Pozícia gazdinej",
         "parents":  [
                         "1.7"
                     ],
-        "title":  "Pozícia gazdinej",
         "cost":  {
                      "category":  "B",
                      "base":  200
                  },
         "effects":  [
                         {
-                            "value":  0.005,
                             "target":  "rooms",
-                            "type":  "price_bonus_percent"
+                            "type":  "price_bonus_percent",
+                            "value":  0.005
                         },
                         {
                             "position":  "gazdiná",
@@ -2573,78 +2676,1120 @@
     {
         "id":  "1.7.4.1",
         "department":  "Housekeeping",
+        "title":  "Kancelária gazdinej",
         "parents":  [
                         "1.7.4"
                     ],
-        "title":  "Kancelária gazdinej",
         "cost":  {
                      "category":  "B",
                      "base":  900
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.08,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.08,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.01666667,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.4.2",
         "department":  "Housekeeping",
+        "title":  "Moderné kancelárske vybavenie",
         "parents":  [
                         "1.7.4.1"
                     ],
-        "title":  "Moderné kancelárske vybavenie",
         "cost":  {
                      "category":  "B",
                      "base":  600
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.09,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.09,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.05,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.05,
+                            "section":  "Housekeeping"
                         }
                     ]
     },
     {
         "id":  "1.7.4.3",
         "department":  "Housekeeping",
+        "title":  "Počítačové vybavenie kancelárie",
         "parents":  [
                         "1.7.4.2"
                     ],
-        "title":  "Počítačové vybavenie kancelárie",
         "cost":  {
                      "category":  "B",
                      "base":  900
                  },
         "effects":  [
                         {
-                            "section":  "Housekeeping",
-                            "value":  0.1,
                             "target":  "employees",
-                            "type":  "employee_satisfaction_delta"
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.1,
+                            "section":  "Housekeeping"
                         },
                         {
-                            "section":  "Housekeeping",
-                            "value":  -0.08333333,
                             "target":  "housekeeping",
-                            "type":  "housekeeping_fix_hours_delta"
+                            "type":  "housekeeping_fix_hours_delta",
+                            "value":  -0.08333333,
+                            "section":  "Housekeeping"
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8",
+        "department":  "Housekeeping",
+        "title":  "Bavlnené posteľné prádlo",
+        "parents":  [
+                        "1.1"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  300,
+                     "per_room":  0.15
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.1",
+        "department":  "Housekeeping",
+        "title":  "Hustejšie bavlnené posteľné prádlo",
+        "parents":  [
+                        "1.8"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  450,
+                     "per_room":  0.25
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.006
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.1.1",
+        "department":  "Housekeeping",
+        "title":  "Saténové posteľné prádlo",
+        "parents":  [
+                        "1.8.1"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  700,
+                     "per_room":  0.4
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.1.2",
+        "department":  "Housekeeping",
+        "title":  "Posteľné prádlo z egyptskej bavlny",
+        "parents":  [
+                        "1.8.1.1"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  1000,
+                     "per_room":  0.6
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.01
+                        }
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.1.3",
+        "department":  "Housekeeping",
+        "title":  "Luxusné hotelové posteľné prádlo",
+        "parents":  [
+                        "1.8.1.2"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  1200,
+                     "per_room":  0.9
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.012
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.012
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.2",
+        "department":  "Housekeeping",
+        "title":  "Vlastná hotelová práčovňa",
+        "parents":  [
+                        "1.8",
+                        "1.8.3",
+                        "1.8.3.10",
+                        "1.7.4.1"
+                    ],
+        "cost":  {
+                     "category":  "B",
+                     "base":  1800
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  0.25,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "finance",
+                            "type":  "room_night_fixed_cost_delta",
+                            "value":  -5
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.2.1",
+        "department":  "Housekeeping",
+        "title":  "Profesionálne práčky",
+        "parents":  [
+                        "1.8.2"
+                    ],
+        "cost":  {
+                     "category":  "B",
+                     "base":  1200
+                 },
+        "effects":  [
+                        {
+                            "target":  "employees",
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.02,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.2.2",
+        "department":  "Housekeeping",
+        "title":  "Profesionálne sušičky",
+        "parents":  [
+                        "1.8.2.1"
+                    ],
+        "cost":  {
+                     "category":  "B",
+                     "base":  1200
+                 },
+        "effects":  [
+                        {
+                            "target":  "employees",
+                            "type":  "employee_satisfaction_delta",
+                            "value":  0.02,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.01666667,
+                            "section":  "Housekeeping"
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.2.3",
+        "department":  "Housekeeping",
+        "title":  "Automatické skladanie prádla",
+        "parents":  [
+                        "1.8.2.2"
+                    ],
+        "cost":  {
+                     "category":  "B",
+                     "base":  1500
+                 },
+        "effects":  [
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.03333333,
+                            "section":  "Housekeeping"
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.2.4",
+        "department":  "Housekeeping",
+        "title":  "Automatické triedenie prádla",
+        "parents":  [
+                        "1.8.2.3"
+                    ],
+        "cost":  {
+                     "category":  "B",
+                     "base":  2200
+                 },
+        "effects":  [
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_departure_hours_delta",
+                            "value":  -0.08333333,
+                            "section":  "Housekeeping"
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.2.5",
+        "department":  "Housekeeping",
+        "title":  "Pranie oblečenia hostí",
+        "parents":  [
+                        "1.8.2.4"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  1200,
+                     "per_room":  0.05
+                 },
+        "effects":  [
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.02
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  0.00833333,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "extras",
+                            "section":  "Housekeeping",
+                            "type":  "unlock_housekeeping_room_service_extra",
+                            "extra_id":  "housekeeping_1_8_2_5",
+                            "category":  "minibar_room_service",
+                            "chance":  0.1,
+                            "min_price":  1,
+                            "max_price":  3,
+                            "price_step":  0.1,
+                            "inflation":  true
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.2.6",
+        "department":  "Housekeeping",
+        "title":  "Expresné pranie oblečenia",
+        "parents":  [
+                        "1.8.2.5"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  1800,
+                     "per_room":  0.05
+                 },
+        "effects":  [
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.03
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  0.01666667,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "extras",
+                            "section":  "Housekeeping",
+                            "type":  "unlock_housekeeping_room_service_extra",
+                            "extra_id":  "housekeeping_1_8_2_6",
+                            "category":  "minibar_room_service",
+                            "chance":  0.15,
+                            "min_price":  2.5,
+                            "max_price":  5,
+                            "price_step":  0.1,
+                            "inflation":  true
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.3",
+        "department":  "Housekeeping",
+        "title":  "Bavlnené uteráky",
+        "parents":  [
+                        "1.8.1"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  250,
+                     "per_room":  0.12
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.0069999999999999993
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.3.1",
+        "department":  "Housekeeping",
+        "title":  "Hrubšie uteráky",
+        "parents":  [
+                        "1.8.3"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  350,
+                     "per_room":  0.18
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.007
+                        }
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.3.2",
+        "department":  "Housekeeping",
+        "title":  "Luxusné uteráky",
+        "parents":  [
+                        "1.8.3.1"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  600,
+                     "per_room":  0.28
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.01
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.3.10",
+        "department":  "Housekeeping",
+        "title":  "Základné osušky",
+        "parents":  [
+                        "1.8.3"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  300,
+                     "per_room":  0.15
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.3.11",
+        "department":  "Housekeeping",
+        "title":  "Veľké hotelové osušky",
+        "parents":  [
+                        "1.8.3.10"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  450,
+                     "per_room":  0.22
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.0090000000000000011
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
+                        }
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.3.12",
+        "department":  "Housekeeping",
+        "title":  "Luxusné osušky",
+        "parents":  [
+                        "1.8.3.11"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  700,
+                     "per_room":  0.35
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.011000000000000001
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.01
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.3.20",
+        "department":  "Housekeeping",
+        "title":  "Uteráčik na tvár",
+        "parents":  [
+                        "1.8.3.2"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  180,
+                     "per_room":  0.08
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.005
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
+                        }
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.3.30",
+        "department":  "Housekeeping",
+        "title":  "Bavlnené župany",
+        "parents":  [
+                        "1.8.3.11"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  600,
+                     "per_room":  0.35
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.3.31",
+        "department":  "Housekeeping",
+        "title":  "Waflové župany",
+        "parents":  [
+                        "1.8.3.30"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  850,
+                     "per_room":  0.45
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.012
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.01
+                        }
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.3.32",
+        "department":  "Housekeeping",
+        "title":  "Luxusné župany",
+        "parents":  [
+                        "1.8.3.31"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  1200,
+                     "per_room":  0.6
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.013999999999999999
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.012
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.3.40",
+        "department":  "Housekeeping",
+        "title":  "Jednorazové papuče",
+        "parents":  [
+                        "1.8.3.30"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  180,
+                     "per_room":  0.08
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.3.41",
+        "department":  "Housekeeping",
+        "title":  "Froté papuče",
+        "parents":  [
+                        "1.8.3.40"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  280,
+                     "per_room":  0.12
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.005
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.005
+                        }
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.3.42",
+        "department":  "Housekeeping",
+        "title":  "Luxusné papuče",
+        "parents":  [
+                        "1.8.3.41"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  450,
+                     "per_room":  0.18
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.0069999999999999993
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.4",
+        "department":  "Housekeeping",
+        "title":  "Antialergické vankúše",
+        "parents":  [
+                        "1.8.1"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  350,
+                     "per_room":  0.15
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.4.1",
+        "department":  "Housekeeping",
+        "title":  "Antialergické paplóny",
+        "parents":  [
+                        "1.8.4"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  450,
+                     "per_room":  0.22
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.0090000000000000011
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.4.2",
+        "department":  "Housekeeping",
+        "title":  "Extra prikrývka na požiadanie",
+        "parents":  [
+                        "1.8.4.1"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  220,
+                     "per_room":  0.05
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.004
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.004
+                        }
+                    ],
+        "requirements":  {
+                             "min_superior_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.4.3",
+        "department":  "Housekeeping",
+        "title":  "Anatomické vankúše",
+        "parents":  [
+                        "1.8.4.2"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  650,
+                     "per_room":  0.3
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.01
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.4.4",
+        "department":  "Housekeeping",
+        "title":  "Základné vankúšové menu",
+        "parents":  [
+                        "1.8.4.3"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  1000,
+                     "per_room":  0.45
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.012
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.012
+                        },
+                        {
+                            "target":  "extras",
+                            "section":  "Housekeeping",
+                            "type":  "unlock_housekeeping_room_service_extra",
+                            "extra_id":  "housekeeping_1_8_4_4",
+                            "category":  "minibar_room_service",
+                            "chance":  0.02,
+                            "min_price":  5,
+                            "max_price":  15,
+                            "price_step":  0.1,
+                            "inflation":  true
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.4.5",
+        "department":  "Housekeeping",
+        "title":  "Rozšírené vankúšové menu",
+        "parents":  [
+                        "1.8.4.4"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  1500,
+                     "per_room":  0.7
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.013999999999999999
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.014
+                        },
+                        {
+                            "target":  "extras",
+                            "section":  "Housekeeping",
+                            "type":  "unlock_housekeeping_room_service_extra",
+                            "extra_id":  "housekeeping_1_8_4_5",
+                            "category":  "minibar_room_service",
+                            "chance":  0.03,
+                            "min_price":  10,
+                            "max_price":  20,
+                            "price_step":  0.1,
+                            "inflation":  true
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.4.6",
+        "department":  "Housekeeping",
+        "title":  "Luxusné vankúšové menu",
+        "parents":  [
+                        "1.8.4.5"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  2200,
+                     "per_room":  0.95
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.016
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.016
+                        },
+                        {
+                            "target":  "extras",
+                            "section":  "Housekeeping",
+                            "type":  "unlock_housekeeping_room_service_extra",
+                            "extra_id":  "housekeeping_1_8_4_6",
+                            "category":  "minibar_room_service",
+                            "chance":  0.05,
+                            "min_price":  15,
+                            "max_price":  30,
+                            "price_step":  0.1,
+                            "inflation":  true
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  20
+                         }
+    },
+    {
+        "id":  "1.8.5",
+        "department":  "Housekeeping",
+        "title":  "Večerná kontrola izby",
+        "parents":  [
+                        "1.8.3.32",
+                        "1.8.4.6"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  600,
+                     "per_room":  0.05
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.006
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  0.00833333,
+                            "section":  "Housekeeping"
+                        }
+                    ],
+        "requirements":  {
+                             "min_deluxe_rooms":  1
+                         }
+    },
+    {
+        "id":  "1.8.5.1",
+        "department":  "Housekeeping",
+        "title":  "Večerné ustlanie postele",
+        "parents":  [
+                        "1.8.5"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  900,
+                     "per_room":  0.08
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.008
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.008
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  0.00833333,
+                            "section":  "Housekeeping"
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.5.3",
+        "department":  "Housekeeping",
+        "title":  "Aromaterapia na vankúš",
+        "parents":  [
+                        "1.8.5.1"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  600,
+                     "per_room":  0.08
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.0069999999999999993
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.006
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  0.00833333,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "finance",
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.1
+                        }
+                    ]
+    },
+    {
+        "id":  "1.8.5.4",
+        "department":  "Housekeeping",
+        "title":  "Kompletný turndown service",
+        "parents":  [
+                        "1.8.5.3"
+                    ],
+        "cost":  {
+                     "category":  "I",
+                     "base":  1800,
+                     "per_room":  0.15
+                 },
+        "effects":  [
+                        {
+                            "target":  "rooms",
+                            "type":  "price_bonus_percent",
+                            "value":  0.01
+                        },
+                        {
+                            "target":  "ratings",
+                            "type":  "review_rating_shift_delta",
+                            "value":  0.01
+                        },
+                        {
+                            "target":  "housekeeping",
+                            "type":  "housekeeping_stay_hours_delta",
+                            "value":  0.01666667,
+                            "section":  "Housekeeping"
+                        },
+                        {
+                            "target":  "finance",
+                            "type":  "room_night_variable_cost_delta",
+                            "value":  0.2
                         }
                     ]
     }

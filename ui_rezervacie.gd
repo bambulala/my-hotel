@@ -3,6 +3,8 @@ extends Node
 var ui
 var confirmed_rejection_popup: PopupPanel
 var pending_confirmed_rejection_id = -1
+var pending_rejection_confirmation_is_bulk = false
+var pending_bulk_rejection_ids = []
 
 const RESERVATION_ROW_HEIGHT = 30
 const RESERVATION_HEADER_HEIGHT = 30
@@ -15,16 +17,268 @@ const CONFIRMED_REJECTION_POPUP_SIZE = Vector2i(470, 178)
 const RESERVATION_GRID_V_SEPARATION = 3
 const RESERVATION_VIEW_PADDING = 180.0
 const RESERVATION_TABLE_CELL_ALPHA = 0.72
+const AUTO_ASSIGN_MODES = ["off", "strict", "manual", "maximize"]
+const AUTO_ASSIGN_MODE_NAMES = {
+	"off": "Vypnuté",
+	"strict": "Požiadavky hostí",
+	"manual": "Manuálne",
+	"maximize": "Obsadenosť hotela"
+}
+const AUTO_ASSIGN_MODE_DESCRIPTIONS = {
+	"off": "Automatické priraďovanie rezervácií je vypnuté.",
+	"strict": "Priraďuje izby spĺňajúce všetky požiadavky hostí, ostatné rezervácie sa automaticky odmietnu.",
+	"manual": "Priraďuje iba bezproblémové rezervácie. Problematické rezervácie ponechá na manuálne priradenie.",
+	"maximize": "Snaží sa maximalizovať obsadenosť hotela aj za cenu nesplnených požiadaviek hostí."
+}
 
 var viewport_refresh_queued = false
 var rendered_reservation_rows = {}
+var auto_assign_panel: PanelContainer
+var auto_assign_slider: HSlider
+var auto_assign_mode_title_label: Label
+var auto_assign_description_label: Label
+var auto_assign_slider_updating = false
+var reject_unassigned_button: Button
 
 
 func setup(owner):
 	ui = owner
 
 
+func setup_auto_assign_panel():
+	if ui == null or ui.reservations_screen == null:
+		return
+	var legacy_row = ui.reservations_screen.get_node_or_null("AutoAssignControlRow")
+	if legacy_row != null:
+		legacy_row.queue_free()
+	var root = ui.get_node_or_null("Root")
+	if root == null:
+		return
+	if auto_assign_panel != null and is_instance_valid(auto_assign_panel):
+		setup_reject_unassigned_button(root)
+		update_auto_assign_panel()
+		return
+	auto_assign_panel = root.get_node_or_null("ReservationAutoAssignPanel")
+	if auto_assign_panel == null:
+		auto_assign_panel = PanelContainer.new()
+		auto_assign_panel.name = "ReservationAutoAssignPanel"
+		root.add_child(auto_assign_panel)
+	else:
+		ui.clear_container(auto_assign_panel)
+	auto_assign_panel.z_index = 70
+	auto_assign_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	auto_assign_panel.offset_left = -410
+	auto_assign_panel.offset_top = 12
+	auto_assign_panel.offset_right = -12
+	auto_assign_panel.offset_bottom = 126
+	auto_assign_panel.custom_minimum_size = Vector2(398, 114)
+	auto_assign_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	auto_assign_panel.add_theme_stylebox_override("panel", make_auto_assign_panel_style(true))
+	auto_assign_panel.visible = false
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
+	auto_assign_panel.add_child(margin)
+	var column = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	margin.add_child(column)
+	var title = Label.new()
+	title.text = "Priorita priraďovania rezervácií"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 15)
+	title.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	column.add_child(title)
+	auto_assign_slider = HSlider.new()
+	auto_assign_slider.min_value = 0
+	auto_assign_slider.max_value = AUTO_ASSIGN_MODES.size() - 1
+	auto_assign_slider.step = 1
+	auto_assign_slider.tick_count = AUTO_ASSIGN_MODES.size()
+	auto_assign_slider.ticks_on_borders = true
+	auto_assign_slider.custom_minimum_size = Vector2(354, 22)
+	auto_assign_slider.value_changed.connect(Callable(self, "_on_auto_assign_slider_changed"))
+	column.add_child(auto_assign_slider)
+	auto_assign_mode_title_label = Label.new()
+	auto_assign_mode_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	auto_assign_mode_title_label.add_theme_font_size_override("font_size", 14)
+	auto_assign_mode_title_label.add_theme_color_override("font_color", Color(0.58, 0.82, 1.0))
+	column.add_child(auto_assign_mode_title_label)
+	auto_assign_description_label = Label.new()
+	auto_assign_description_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	auto_assign_description_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	auto_assign_description_label.custom_minimum_size = Vector2(354, 34)
+	auto_assign_description_label.add_theme_font_size_override("font_size", 12)
+	column.add_child(auto_assign_description_label)
+	setup_reject_unassigned_button(root)
+	update_auto_assign_panel()
+
+
+func setup_reject_unassigned_button(root: Control):
+	reject_unassigned_button = root.get_node_or_null("RejectUnassignedReservationsButton")
+	if reject_unassigned_button == null:
+		reject_unassigned_button = Button.new()
+		reject_unassigned_button.name = "RejectUnassignedReservationsButton"
+		root.add_child(reject_unassigned_button)
+	reject_unassigned_button.text = "Odmietnuť všetky nepriradené rezervácie"
+	reject_unassigned_button.z_index = 70
+	reject_unassigned_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	reject_unassigned_button.offset_left = -382
+	reject_unassigned_button.offset_top = 154
+	reject_unassigned_button.offset_right = -40
+	reject_unassigned_button.offset_bottom = 190
+	reject_unassigned_button.custom_minimum_size = Vector2(342, 34)
+	reject_unassigned_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	reject_unassigned_button.add_theme_font_size_override("font_size", 13)
+	apply_reject_unassigned_button_style(reject_unassigned_button)
+	var pressed_callable = Callable(self, "_on_reject_unassigned_button_pressed")
+	if not reject_unassigned_button.pressed.is_connected(pressed_callable):
+		reject_unassigned_button.pressed.connect(pressed_callable)
+	reject_unassigned_button.visible = false
+
+
+func update_auto_assign_panel():
+	if auto_assign_slider == null or not is_instance_valid(auto_assign_slider):
+		return
+	var state = {}
+	if ui != null and ui.has_method("get_reservation_auto_assign_state"):
+		state = ui.get_reservation_auto_assign_state()
+	var available = bool(state.get("available", false))
+	var unlocked = bool(state.get("unlocked", available))
+	var mode = str(state.get("mode", "off"))
+	var index = get_auto_assign_mode_index(mode)
+	var active_screen = str(ui.active_screen) if ui != null and "active_screen" in ui else ""
+	if auto_assign_panel != null:
+		auto_assign_panel.visible = unlocked and active_screen == "reservations"
+		auto_assign_panel.mouse_filter = Control.MOUSE_FILTER_STOP if auto_assign_panel.visible else Control.MOUSE_FILTER_IGNORE
+	if reject_unassigned_button != null:
+		var button_visible = unlocked and active_screen == "reservations"
+		var rejectable_count = get_rejectable_unassigned_reservations().size() if button_visible else 0
+		reject_unassigned_button.visible = button_visible
+		reject_unassigned_button.disabled = rejectable_count <= 0
+		reject_unassigned_button.mouse_filter = Control.MOUSE_FILTER_STOP if button_visible else Control.MOUSE_FILTER_IGNORE
+	auto_assign_slider_updating = true
+	auto_assign_slider.value = index
+	auto_assign_slider.editable = available
+	auto_assign_slider.mouse_filter = Control.MOUSE_FILTER_STOP if available else Control.MOUSE_FILTER_IGNORE
+	auto_assign_slider.modulate = Color.WHITE if available else Color(0.58, 0.58, 0.58)
+	auto_assign_slider_updating = false
+	if auto_assign_panel != null:
+		auto_assign_panel.add_theme_stylebox_override("panel", make_auto_assign_panel_style(available))
+	if auto_assign_mode_title_label != null:
+		auto_assign_mode_title_label.text = str(AUTO_ASSIGN_MODE_NAMES.get(mode, "Vypnuté"))
+		auto_assign_mode_title_label.add_theme_color_override("font_color", Color(0.58, 0.82, 1.0) if available else Color(0.58, 0.62, 0.64))
+	if auto_assign_description_label != null:
+		auto_assign_description_label.text = str(AUTO_ASSIGN_MODE_DESCRIPTIONS.get(mode, "Automatické priraďovanie rezervácií je vypnuté."))
+		auto_assign_description_label.add_theme_color_override("font_color", Color(0.86, 0.92, 0.96) if available else Color(0.62, 0.66, 0.68))
+
+
+func _on_auto_assign_slider_changed(value: float):
+	if auto_assign_slider_updating:
+		return
+	var index = int(round(value))
+	var mode = get_auto_assign_mode_for_index(index)
+	if ui != null and ui.has_method("set_reservation_auto_assign_mode"):
+		ui.set_reservation_auto_assign_mode(mode)
+	update_auto_assign_panel()
+
+
+func get_auto_assign_mode_index(mode: String) -> int:
+	for i in range(AUTO_ASSIGN_MODES.size()):
+		if str(AUTO_ASSIGN_MODES[i]) == mode:
+			return i
+	return 0
+
+
+func get_auto_assign_mode_for_index(index: int) -> String:
+	return str(AUTO_ASSIGN_MODES[clamp(index, 0, AUTO_ASSIGN_MODES.size() - 1)])
+
+
+func get_auto_assign_label_color(active: bool, available: bool) -> Color:
+	if not available:
+		return Color(0.55, 0.58, 0.60) if active else Color(0.40, 0.43, 0.45)
+	return Color(0.55, 0.80, 1.0) if active else Color(0.78, 0.83, 0.86)
+
+
+func make_auto_assign_panel_style(available: bool) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.055, 0.065, 0.94) if available else Color(0.09, 0.09, 0.09, 0.86)
+	style.border_color = Color(0.28, 0.62, 0.92, 0.95) if available else Color(0.28, 0.30, 0.32, 0.95)
+	style.set_border_width_all(1)
+	style.border_width_bottom = 2
+	style.set_corner_radius_all(6)
+	return style
+
+
+func apply_reject_unassigned_button_style(button: Button):
+	var normal = StyleBoxFlat.new()
+	normal.bg_color = Color(0.30, 0.055, 0.035, 1.0)
+	normal.border_color = Color(0.94, 0.35, 0.25, 0.95)
+	normal.set_border_width_all(1)
+	normal.border_width_bottom = 2
+	normal.set_corner_radius_all(6)
+	var hover = normal.duplicate()
+	hover.bg_color = Color(0.42, 0.075, 0.045, 1.0)
+	var pressed = normal.duplicate()
+	pressed.bg_color = Color(0.20, 0.035, 0.025, 1.0)
+	var disabled = normal.duplicate()
+	disabled.bg_color = Color(0.18, 0.09, 0.08, 0.98)
+	disabled.border_color = Color(0.55, 0.22, 0.18, 0.95)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", hover)
+	button.add_theme_stylebox_override("disabled", disabled)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color(0.82, 0.74, 0.72))
+
+
+func get_rejectable_unassigned_reservations() -> Array:
+	if ui == null or ui.assignment_manager == null:
+		return []
+	if ui.assignment_manager.has_method("get_rejectable_unassigned_reservations"):
+		return ui.assignment_manager.get_rejectable_unassigned_reservations()
+	var result = []
+	for reservation in ui.reservations:
+		if not (reservation is Dictionary):
+			continue
+		if is_rejected_reservation(reservation):
+			continue
+		if is_assignment_complete(reservation):
+			continue
+		if not can_change_room_assignment(reservation):
+			continue
+		result.append(reservation)
+	return result
+
+
+func _on_reject_unassigned_button_pressed():
+	var reservations_to_reject = get_rejectable_unassigned_reservations()
+	if reservations_to_reject.is_empty():
+		update_auto_assign_panel()
+		return
+	var reservation_ids = []
+	var confirmed_ids = []
+	for reservation in reservations_to_reject:
+		var reservation_id = int(reservation.get("id", -1))
+		if reservation_id <= 0:
+			continue
+		reservation_ids.append(reservation_id)
+		if ui.assignment_manager != null and ui.assignment_manager.has_method("requires_confirmed_rejection_warning") and bool(ui.assignment_manager.requires_confirmed_rejection_warning(reservation_id)):
+			confirmed_ids.append(reservation_id)
+	if reservation_ids.is_empty():
+		update_auto_assign_panel()
+		return
+	if not confirmed_ids.is_empty():
+		show_bulk_confirmed_rejection_confirmation(reservation_ids, confirmed_ids)
+		return
+	apply_bulk_reservation_rejection(reservation_ids)
+
+
 func populate_view():
+	update_auto_assign_panel()
 	rendered_reservation_rows.clear()
 	ui.clear_container(ui.reservations_grid)
 	ensure_header()
@@ -395,10 +649,12 @@ func apply_reservation_button_style(button: Button, row_color: Color, column: in
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", pressed)
 	button.add_theme_stylebox_override("focus", normal)
+	button.add_theme_stylebox_override("disabled", normal)
 	button.add_theme_color_override("font_color", get_row_font_color(row_color))
 	button.add_theme_color_override("font_hover_color", get_row_font_color(row_color))
 	button.add_theme_color_override("font_focus_color", get_row_font_color(row_color))
 	button.add_theme_color_override("font_pressed_color", get_row_font_color(row_color))
+	button.add_theme_color_override("font_disabled_color", get_row_font_color(row_color))
 
 
 func get_room_selector_hover_color(row_color: Color) -> Color:
@@ -449,42 +705,67 @@ func notify_reservation_changed(reservation_id: int):
 		ui.refresh_after_reservation_assignment_changed(reservation_id)
 	else:
 		update_reservation_row(reservation_id)
+	update_auto_assign_panel()
 
 func show_confirmed_rejection_confirmation(reservation_id: int):
 	hide_confirmed_rejection_confirmation()
 	pending_confirmed_rejection_id = reservation_id
+	pending_rejection_confirmation_is_bulk = false
+	pending_bulk_rejection_ids.clear()
 	var warning_text = "Naozaj chceš odmietnuť túto potvrdenú rezerváciu?\nHostia môžu zanechať negatívne hodnotenie."
 	if ui.assignment_manager != null and ui.assignment_manager.has_method("get_confirmed_rejection_warning_text"):
 		warning_text = str(ui.assignment_manager.get_confirmed_rejection_warning_text(reservation_id))
+	show_rejection_confirmation_popup("Odmietnuť potvrdenú rezerváciu", warning_text, CONFIRMED_REJECTION_POPUP_SIZE)
 
+
+func show_bulk_confirmed_rejection_confirmation(reservation_ids: Array, confirmed_ids: Array):
+	hide_confirmed_rejection_confirmation()
+	pending_confirmed_rejection_id = -1
+	pending_rejection_confirmation_is_bulk = true
+	pending_bulk_rejection_ids = reservation_ids.duplicate()
+	var warning_text = "Nasledujúce rezervácie môžu zanechať negatívne hodnotenie:"
+	if ui.assignment_manager != null and ui.assignment_manager.has_method("get_confirmed_rejection_bulk_warning_text"):
+		warning_text = str(ui.assignment_manager.get_confirmed_rejection_bulk_warning_text(confirmed_ids))
+	var popup_height = clamp(190 + confirmed_ids.size() * 24, 240, 540)
+	show_rejection_confirmation_popup("Odmietnuť nepriradené rezervácie", warning_text, Vector2i(590, popup_height))
+
+
+func show_rejection_confirmation_popup(title_text: String, warning_text: String, popup_size: Vector2i):
 	confirmed_rejection_popup = PopupPanel.new()
 	confirmed_rejection_popup.name = "ConfirmedRejectionPopup"
 	confirmed_rejection_popup.unresizable = true
 	confirmed_rejection_popup.exclusive = true
-	confirmed_rejection_popup.min_size = CONFIRMED_REJECTION_POPUP_SIZE
+	confirmed_rejection_popup.min_size = popup_size
 	confirmed_rejection_popup.add_theme_stylebox_override("panel", make_confirmed_rejection_popup_style())
 	add_child(confirmed_rejection_popup)
 
 	var content = VBoxContainer.new()
-	content.custom_minimum_size = Vector2(420, 128)
+	content.custom_minimum_size = Vector2(popup_size.x - 50, popup_size.y - 50)
 	content.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	content.add_theme_constant_override("separation", 12)
 	confirmed_rejection_popup.add_child(content)
 
 	var title = Label.new()
-	title.text = "Odmietnuť potvrdenú rezerváciu"
+	title.text = title_text
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 17)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	content.add_child(title)
 
+	var text_scroll = ScrollContainer.new()
+	text_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	text_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	text_scroll.custom_minimum_size = Vector2(popup_size.x - 72, max(popup_size.y - 130, 68))
+	content.add_child(text_scroll)
+
 	var text = Label.new()
 	text.text = warning_text
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.add_theme_font_size_override("font_size", 13)
 	text.add_theme_color_override("font_color", Color.WHITE)
-	content.add_child(text)
+	text_scroll.add_child(text)
 
 	var buttons = HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -505,17 +786,17 @@ func show_confirmed_rejection_confirmation(reservation_id: int):
 	no_button.pressed.connect(_on_confirmed_rejection_canceled)
 	buttons.add_child(no_button)
 
-	confirmed_rejection_popup.popup_centered(CONFIRMED_REJECTION_POPUP_SIZE)
-	lock_confirmed_rejection_popup_size()
+	confirmed_rejection_popup.popup_centered(popup_size)
+	lock_confirmed_rejection_popup_size(popup_size)
 	if ui != null and ui.has_method("guard_modal_popup"):
 		ui.guard_modal_popup(confirmed_rejection_popup)
 
 
-func lock_confirmed_rejection_popup_size():
+func lock_confirmed_rejection_popup_size(popup_size = CONFIRMED_REJECTION_POPUP_SIZE):
 	if confirmed_rejection_popup == null:
 		return
-	confirmed_rejection_popup.size = CONFIRMED_REJECTION_POPUP_SIZE
-	confirmed_rejection_popup.call_deferred("set_size", CONFIRMED_REJECTION_POPUP_SIZE)
+	confirmed_rejection_popup.size = popup_size
+	confirmed_rejection_popup.call_deferred("set_size", popup_size)
 
 
 func make_confirmed_rejection_popup_style() -> StyleBoxFlat:
@@ -551,6 +832,13 @@ func apply_confirmed_rejection_button_style(button: Button, primary: bool):
 
 
 func _on_confirmed_rejection_confirmed():
+	if pending_rejection_confirmation_is_bulk:
+		var ids = pending_bulk_rejection_ids.duplicate()
+		pending_bulk_rejection_ids.clear()
+		pending_rejection_confirmation_is_bulk = false
+		hide_confirmed_rejection_confirmation()
+		apply_bulk_reservation_rejection(ids)
+		return
 	if pending_confirmed_rejection_id <= 0:
 		hide_confirmed_rejection_confirmation()
 		return
@@ -564,6 +852,8 @@ func _on_confirmed_rejection_confirmed():
 
 func _on_confirmed_rejection_canceled():
 	pending_confirmed_rejection_id = -1
+	pending_bulk_rejection_ids.clear()
+	pending_rejection_confirmation_is_bulk = false
 	hide_confirmed_rejection_confirmation()
 
 
@@ -573,6 +863,35 @@ func hide_confirmed_rejection_confirmation():
 			ui.allow_modal_popup_close(confirmed_rejection_popup)
 		confirmed_rejection_popup.queue_free()
 		confirmed_rejection_popup = null
+
+
+func apply_bulk_reservation_rejection(reservation_ids: Array):
+	if ui == null or ui.assignment_manager == null or not ui.assignment_manager.has_method("apply_room_choice"):
+		return
+	var changed_ids = []
+	for reservation_id_value in reservation_ids:
+		var reservation_id = int(reservation_id_value)
+		var result = ui.assignment_manager.apply_room_choice(reservation_id, "reject", 0)
+		if bool(result.get("ok", false)):
+			changed_ids.append(reservation_id)
+	if not changed_ids.is_empty():
+		print("ui rezervácie: hromadne odmietnuté nepriradené rezervácie: ", changed_ids.size())
+		refresh_after_bulk_reservation_rejection()
+	update_auto_assign_panel()
+
+
+func refresh_after_bulk_reservation_rejection():
+	if ui == null:
+		populate_view()
+		return
+	if ui.has_method("populate_reservations_view"):
+		ui.populate_reservations_view()
+	else:
+		populate_view()
+	if ui.has_method("populate_calendar_view"):
+		ui.populate_calendar_view()
+	if ui.has_method("update_global_balance_label"):
+		ui.update_global_balance_label()
 
 
 func get_reservation_row_color(reservation: Dictionary) -> Color:

@@ -14,10 +14,14 @@ var promotion_popup: PopupPanel
 var safety_training_popup: PopupPanel
 var department_upgrade_popup: PopupPanel
 var department_upgrade_confirm_popup: PopupPanel
+var instant_hiring_confirm_popup: PopupPanel
 var pending_department_upgrade_option = {}
+var pending_instant_hiring_job_id = ""
+var department_upgrade_popup_position = Vector2i.ZERO
 var department_upgrade_scroll: ScrollContainer
 var department_upgrade_list: VBoxContainer
 var department_upgrade_title_label: Label
+var department_upgrade_sort_button: OptionButton
 var closing_department_upgrade_popup = false
 var closing_department_upgrade_confirm_popup = false
 var department_actions_row: HBoxContainer
@@ -57,11 +61,13 @@ const GREEN_BUTTON_ACTIVE = Color(0.16, 0.50, 0.24)
 const HIRE_BUTTON_BORDER = Color(0.35, 0.74, 1.0)
 const HIRE_BUTTON_BORDER_SOFT = Color(0.56, 0.84, 1.0)
 const WORKLOAD_OK_COLOR = Color(0.78, 1.0, 0.72)
+const WORKLOAD_DEFERRED_OK_COLOR = Color(0.48, 0.78, 0.42)
 const NIGHT_SHIFT_CELL_COLOR = Color(0.04, 0.10, 0.28)
 const CENTER_POPUP_MIN_SIZE = Vector2i(520, 320)
 const CENTER_POPUP_MAX_SIZE = Vector2i(720, 520)
 const DEPARTMENT_UPGRADE_POPUP_SIZE = Vector2i(820, 580)
 const UPGRADE_CONFIRM_POPUP_SIZE = Vector2i(500, 230)
+const INSTANT_HIRING_CONFIRM_POPUP_SIZE = Vector2i(500, 210)
 const HALF_DAY_SECTIONS = ["Recepcia", "Reštaurácia a bar"]
 const HALF_DAY_SLOTS = ["am", "pm"]
 const NIGHT_SHIFT_SLOT = "night"
@@ -69,6 +75,11 @@ const HALF_DAY_WIDTH = 24
 const DEPARTMENT_MODE_EMPLOYEES = "employees"
 const DEPARTMENT_MODE_UPGRADES = "upgrades"
 const DEPARTMENT_MODE_HIRING = "hiring"
+const UPGRADE_SORT_BRANCHES = "branches"
+const UPGRADE_SORT_PRICE = "price"
+const UPGRADE_SORT_ROOM_PRICE_PERCENT = "room_price_percent"
+const UPGRADE_SORT_RATING = "rating"
+const UPGRADE_SORT_SATISFACTION = "satisfaction"
 const EMPLOYEE_SECTION_BACKGROUND_OVERLAY = Color(0.0, 0.0, 0.0, 0.24)
 const EMPLOYEE_SCHEDULE_BUTTON_ALPHA = 0.68
 
@@ -91,6 +102,8 @@ const SECTION_BACKGROUNDS = {
 	"Prevádzka a údržba": "res://assets/ui/employee_sections/backgrounds/background prevadzka_udrzba.png",
 	"Iné": "res://assets/ui/employee_sections/backgrounds/background ine.png"
 }
+
+var department_upgrade_sort_mode = UPGRADE_SORT_BRANCHES
 
 func setup(owner):
 	ui = owner
@@ -603,6 +616,7 @@ func show_department_upgrade_popup():
 	department_upgrade_popup.name = "DepartmentUpgradePopup"
 	department_upgrade_popup.unresizable = true
 	department_upgrade_popup.exclusive = true
+	department_upgrade_popup.min_size = DEPARTMENT_UPGRADE_POPUP_SIZE
 	department_upgrade_popup.add_theme_stylebox_override("panel", make_center_popup_style(SECTION_BUTTON_BORDER))
 	department_upgrade_popup.popup_hide.connect(Callable(self, "_on_department_upgrade_popup_hide"))
 	ui.employees_screen.add_child(department_upgrade_popup)
@@ -621,6 +635,8 @@ func show_department_upgrade_popup():
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	content.add_child(title)
+
+	content.add_child(create_department_upgrade_sort_row())
 
 	var scroll = ScrollContainer.new()
 	department_upgrade_scroll = scroll
@@ -656,8 +672,8 @@ func show_department_upgrade_popup():
 
 	content.add_child(create_center_popup_ok_button(Callable(self, "hide_department_upgrade_popup")))
 	department_upgrade_popup.popup_centered(DEPARTMENT_UPGRADE_POPUP_SIZE)
-	department_upgrade_popup.size = DEPARTMENT_UPGRADE_POPUP_SIZE
-	department_upgrade_popup.call_deferred("set_size", DEPARTMENT_UPGRADE_POPUP_SIZE)
+	department_upgrade_popup_position = department_upgrade_popup.position
+	lock_department_upgrade_popup_bounds()
 
 
 func hide_department_upgrade_popup():
@@ -669,6 +685,8 @@ func hide_department_upgrade_popup():
 	department_upgrade_scroll = null
 	department_upgrade_list = null
 	department_upgrade_title_label = null
+	department_upgrade_sort_button = null
+	department_upgrade_popup_position = Vector2i.ZERO
 	if department_panel_mode == DEPARTMENT_MODE_UPGRADES:
 		set_department_panel_mode(DEPARTMENT_MODE_EMPLOYEES)
 
@@ -684,9 +702,89 @@ func _restore_department_upgrade_popup():
 		return
 	if department_upgrade_popup.visible:
 		return
-	department_upgrade_popup.popup(Rect2i(department_upgrade_popup.position, DEPARTMENT_UPGRADE_POPUP_SIZE))
+	var restore_position = department_upgrade_popup_position if department_upgrade_popup_position != Vector2i.ZERO else department_upgrade_popup.position
+	department_upgrade_popup.popup(Rect2i(restore_position, DEPARTMENT_UPGRADE_POPUP_SIZE))
+	lock_department_upgrade_popup_bounds()
+
+
+func lock_department_upgrade_popup_bounds():
+	if department_upgrade_popup == null:
+		return
+	if department_upgrade_popup_position == Vector2i.ZERO:
+		department_upgrade_popup_position = department_upgrade_popup.position
+	department_upgrade_popup.min_size = DEPARTMENT_UPGRADE_POPUP_SIZE
 	department_upgrade_popup.size = DEPARTMENT_UPGRADE_POPUP_SIZE
 	department_upgrade_popup.call_deferred("set_size", DEPARTMENT_UPGRADE_POPUP_SIZE)
+	department_upgrade_popup.call_deferred("set_position", department_upgrade_popup_position)
+
+
+func create_department_upgrade_sort_row() -> HBoxContainer:
+	var row = HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 8)
+
+	var label = Label.new()
+	label.text = "Zoradiť"
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", Color(0.84, 0.95, 0.88))
+	label.add_theme_font_size_override("font_size", 13)
+	row.add_child(label)
+
+	department_upgrade_sort_button = OptionButton.new()
+	department_upgrade_sort_button.custom_minimum_size = Vector2(250, 30)
+	department_upgrade_sort_button.add_item("podľa vetiev")
+	department_upgrade_sort_button.set_item_metadata(0, UPGRADE_SORT_BRANCHES)
+	department_upgrade_sort_button.add_item("od najlacnejšieho")
+	department_upgrade_sort_button.set_item_metadata(1, UPGRADE_SORT_PRICE)
+	department_upgrade_sort_button.add_item("podľa % zvýšenia ceny ubytovania")
+	department_upgrade_sort_button.set_item_metadata(2, UPGRADE_SORT_ROOM_PRICE_PERCENT)
+	department_upgrade_sort_button.add_item("podľa zvýšenia hodnotenia")
+	department_upgrade_sort_button.set_item_metadata(3, UPGRADE_SORT_RATING)
+	department_upgrade_sort_button.add_item("podľa zvýšenia spokojnosti")
+	department_upgrade_sort_button.set_item_metadata(4, UPGRADE_SORT_SATISFACTION)
+	department_upgrade_sort_button.selected = get_department_upgrade_sort_index(department_upgrade_sort_mode)
+	department_upgrade_sort_button.item_selected.connect(Callable(self, "_on_department_upgrade_sort_selected"))
+	apply_department_upgrade_sort_button_style(department_upgrade_sort_button)
+	row.add_child(department_upgrade_sort_button)
+	return row
+
+
+func get_department_upgrade_sort_index(sort_mode: String) -> int:
+	match sort_mode:
+		UPGRADE_SORT_PRICE:
+			return 1
+		UPGRADE_SORT_ROOM_PRICE_PERCENT:
+			return 2
+		UPGRADE_SORT_RATING:
+			return 3
+		UPGRADE_SORT_SATISFACTION:
+			return 4
+		_:
+			return 0
+
+
+func _on_department_upgrade_sort_selected(index: int):
+	if department_upgrade_sort_button == null:
+		return
+	var metadata = department_upgrade_sort_button.get_item_metadata(index)
+	department_upgrade_sort_mode = str(metadata) if metadata != null else UPGRADE_SORT_BRANCHES
+	refresh_department_upgrade_list()
+
+
+func apply_department_upgrade_sort_button_style(button: OptionButton):
+	var normal = make_soft_action_style(Color(0.04, 0.13, 0.09), SECTION_BUTTON_BORDER, 1)
+	var hover = make_soft_action_style(Color(0.07, 0.22, 0.14), SECTION_BUTTON_ACTIVE_BORDER, 1)
+	var pressed = make_soft_action_style(Color(0.03, 0.10, 0.07), SECTION_BUTTON_BORDER, 1)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", hover)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_font_size_override("font_size", 12)
+
 
 func refresh_department_upgrade_list():
 	if department_upgrade_list == null:
@@ -694,6 +792,8 @@ func refresh_department_upgrade_list():
 	ui.clear_container(department_upgrade_list)
 	if department_upgrade_title_label != null:
 		department_upgrade_title_label.text = "Vylepšenia: " + active_section
+	if department_upgrade_sort_button != null:
+		department_upgrade_sort_button.selected = get_department_upgrade_sort_index(department_upgrade_sort_mode)
 	var options = sort_department_upgrade_options(get_department_upgrade_options(active_section))
 	if options.is_empty():
 		var empty = Label.new()
@@ -701,6 +801,7 @@ func refresh_department_upgrade_list():
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty.add_theme_color_override("font_color", Color(0.9, 0.9, 0.86))
 		department_upgrade_list.add_child(empty)
+		lock_department_upgrade_popup_bounds()
 		return
 	var last_section_title = ""
 	for option in options:
@@ -709,6 +810,7 @@ func refresh_department_upgrade_list():
 			department_upgrade_list.add_child(create_department_upgrade_section_label(section_title))
 			last_section_title = section_title
 		department_upgrade_list.add_child(create_department_upgrade_button(option))
+	lock_department_upgrade_popup_bounds()
 
 
 func get_department_upgrade_options(section: String) -> Array:
@@ -724,28 +826,52 @@ func sort_department_upgrade_options(options: Array) -> Array:
 
 
 func compare_department_upgrade_options(a: Dictionary, b: Dictionary) -> bool:
-	var priority_a = get_department_upgrade_sort_priority(a)
-	var priority_b = get_department_upgrade_sort_priority(b)
-	if priority_a == priority_b:
-		var price_a = float(a.get("price", 0.0))
-		var price_b = float(b.get("price", 0.0))
-		if not is_equal_approx(price_a, price_b):
-			return price_a < price_b
-		return str(a.get("title", "")) < str(b.get("title", ""))
-	return priority_a < priority_b
+	match department_upgrade_sort_mode:
+		UPGRADE_SORT_PRICE:
+			return compare_department_upgrade_by_price(a, b)
+		UPGRADE_SORT_ROOM_PRICE_PERCENT, UPGRADE_SORT_RATING, UPGRADE_SORT_SATISFACTION:
+			return compare_department_upgrade_by_effect(a, b, department_upgrade_sort_mode)
+		_:
+			return compare_department_upgrade_by_branch(a, b)
 
 
-func get_department_upgrade_sort_priority(option: Dictionary) -> int:
+func compare_department_upgrade_by_price(a: Dictionary, b: Dictionary) -> bool:
+	var price_a = float(a.get("price", 0.0))
+	var price_b = float(b.get("price", 0.0))
+	if not is_equal_approx(price_a, price_b):
+		return price_a < price_b
+	return compare_department_upgrade_by_branch(a, b)
+
+
+func compare_department_upgrade_by_effect(a: Dictionary, b: Dictionary, sort_mode: String) -> bool:
+	var value_a = get_department_upgrade_effect_sort_value(a, sort_mode)
+	var value_b = get_department_upgrade_effect_sort_value(b, sort_mode)
+	var has_a = abs(value_a) > 0.000001
+	var has_b = abs(value_b) > 0.000001
+	if has_a != has_b:
+		return has_a
+	if has_a and not is_equal_approx(value_a, value_b):
+		return value_a > value_b
+	return compare_department_upgrade_by_branch(a, b)
+
+
+func compare_department_upgrade_by_branch(a: Dictionary, b: Dictionary) -> bool:
+	var priority_a = get_department_upgrade_branch_priority(a)
+	var priority_b = get_department_upgrade_branch_priority(b)
+	if priority_a != priority_b:
+		return priority_a < priority_b
+	var id_compare = compare_upgrade_ids(get_upgrade_sort_id(a), get_upgrade_sort_id(b))
+	if id_compare != 0:
+		return id_compare < 0
+	return str(a.get("title", "")) < str(b.get("title", ""))
+
+
+func get_department_upgrade_branch_priority(option: Dictionary) -> int:
 	var option_type = str(option.get("type", ""))
 	var upgrade_id = str(option.get("id", ""))
 	if option_type == "json_upgrade":
-		if upgrade_id == "1":
-			return 0
-		if upgrade_id.begins_with("1."):
-			return 15
+		return 0
 	if option_type == "department_unlock" or upgrade_id.begins_with("department_unlock:"):
-		if upgrade_id == "department_unlock:Housekeeping":
-			return 0
 		return 10
 	if option_type == "housekeeping_upgrade" or upgrade_id == "daily_room_cleaning":
 		return 15
@@ -754,6 +880,67 @@ func get_department_upgrade_sort_priority(option: Dictionary) -> int:
 	if str(upgrade_id) in ["breakfast", "dinner"]:
 		return 30
 	return 40
+
+
+func get_upgrade_sort_id(option: Dictionary) -> String:
+	var upgrade_id = str(option.get("sequence", option.get("id", "")))
+	if upgrade_id.begins_with("department_unlock:"):
+		return "900." + upgrade_id.replace("department_unlock:", "")
+	if upgrade_id.begins_with("position_unlock:"):
+		return "920." + upgrade_id.replace("position_unlock:", "")
+	if upgrade_id in ["breakfast", "dinner"]:
+		return "930." + upgrade_id
+	return upgrade_id
+
+
+func compare_upgrade_ids(a: String, b: String) -> int:
+	var parts_a = a.split(".", false)
+	var parts_b = b.split(".", false)
+	var max_count = max(parts_a.size(), parts_b.size())
+	for i in range(max_count):
+		if i >= parts_a.size():
+			return -1
+		if i >= parts_b.size():
+			return 1
+		var part_a = str(parts_a[i])
+		var part_b = str(parts_b[i])
+		var numeric_a = part_a.is_valid_int()
+		var numeric_b = part_b.is_valid_int()
+		if numeric_a and numeric_b:
+			var number_a = int(part_a)
+			var number_b = int(part_b)
+			if number_a != number_b:
+				return -1 if number_a < number_b else 1
+		elif part_a != part_b:
+			return -1 if part_a < part_b else 1
+	return 0
+
+
+func get_department_upgrade_effect_sort_value(option: Dictionary, sort_mode: String) -> float:
+	var total = 0.0
+	var effects = option.get("effects", [])
+	if not (effects is Array):
+		return 0.0
+	for effect in effects:
+		if not (effect is Dictionary):
+			continue
+		total += get_department_upgrade_single_effect_sort_value(effect, sort_mode)
+	return total
+
+
+func get_department_upgrade_single_effect_sort_value(effect: Dictionary, sort_mode: String) -> float:
+	var effect_type = str(effect.get("type", effect.get("key", effect.get("id", ""))))
+	var value = float(effect.get("value", 0.0))
+	match sort_mode:
+		UPGRADE_SORT_ROOM_PRICE_PERCENT:
+			return value if effect_type == "price_bonus_percent" else 0.0
+		UPGRADE_SORT_RATING:
+			if effect_type == "review_rating_shift_delta" or effect_type.find("rating") >= 0:
+				return value
+		UPGRADE_SORT_SATISFACTION:
+			if effect_type.find("satisfaction") >= 0:
+				return value
+	return 0.0
 
 
 func create_department_upgrade_button(option: Dictionary) -> Button:
@@ -1614,7 +1801,8 @@ func has_blocking_popup_open() -> bool:
 		promotion_popup,
 		safety_training_popup,
 		department_upgrade_popup,
-		department_upgrade_confirm_popup
+		department_upgrade_confirm_popup,
+		instant_hiring_confirm_popup
 	]:
 		if is_popup_open(popup):
 			return true
@@ -1707,6 +1895,100 @@ func can_afford(price: float) -> bool:
 	if "current_balance" in ui.finance_content:
 		return float(ui.finance_content.current_balance) >= price
 	return true
+
+
+func get_instant_hiring_cost(job_id: String) -> float:
+	if ui.employees_manager != null and ui.employees_manager.has_method("get_hiring_search_instant_cost"):
+		return float(ui.employees_manager.get_hiring_search_instant_cost(job_id))
+	return 0.0
+
+
+func _on_instant_hiring_pressed(job_id: String):
+	show_instant_hiring_confirm_popup(job_id)
+
+
+func show_instant_hiring_confirm_popup(job_id: String):
+	hide_instant_hiring_confirm_popup()
+	var cost = get_instant_hiring_cost(job_id)
+	pending_instant_hiring_job_id = job_id
+	instant_hiring_confirm_popup = PopupPanel.new()
+	instant_hiring_confirm_popup.name = "InstantHiringConfirmPopup"
+	instant_hiring_confirm_popup.unresizable = true
+	instant_hiring_confirm_popup.exclusive = false
+	instant_hiring_confirm_popup.add_theme_stylebox_override("panel", make_center_popup_style(HIRE_BUTTON_BORDER))
+	ui.employees_screen.add_child(instant_hiring_confirm_popup)
+
+	var content = VBoxContainer.new()
+	content.custom_minimum_size = Vector2(440, 0)
+	content.add_theme_constant_override("separation", 12)
+	instant_hiring_confirm_popup.add_child(content)
+
+	var title = Label.new()
+	title.text = "Inzerovať ponuku"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	content.add_child(title)
+
+	var question = Label.new()
+	question.text = "Chceš na túto pozíciu nájsť zamestnanca okamžite za %s?" % format_finance_money(cost)
+	question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	question.add_theme_color_override("font_color", Color.WHITE)
+	question.add_theme_font_size_override("font_size", 14)
+	content.add_child(question)
+
+	var buttons = HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	content.add_child(buttons)
+
+	var yes_button = Button.new()
+	yes_button.text = "Áno"
+	yes_button.custom_minimum_size = Vector2(120, 32)
+	yes_button.disabled = cost > 0.0 and not can_afford(cost)
+	apply_blue_action_button_style(yes_button, true)
+	yes_button.pressed.connect(Callable(self, "_on_instant_hiring_confirmed"))
+	buttons.add_child(yes_button)
+
+	var no_button = Button.new()
+	no_button.text = "Nie"
+	no_button.custom_minimum_size = Vector2(120, 32)
+	apply_neutral_action_button_style(no_button)
+	no_button.pressed.connect(Callable(self, "hide_instant_hiring_confirm_popup"))
+	buttons.add_child(no_button)
+
+	instant_hiring_confirm_popup.popup_centered(INSTANT_HIRING_CONFIRM_POPUP_SIZE)
+	instant_hiring_confirm_popup.size = INSTANT_HIRING_CONFIRM_POPUP_SIZE
+	instant_hiring_confirm_popup.call_deferred("set_size", INSTANT_HIRING_CONFIRM_POPUP_SIZE)
+	if ui != null and ui.has_method("guard_modal_popup"):
+		ui.guard_modal_popup(instant_hiring_confirm_popup)
+
+
+func hide_instant_hiring_confirm_popup():
+	if instant_hiring_confirm_popup != null:
+		if ui != null and ui.has_method("allow_modal_popup_close"):
+			ui.allow_modal_popup_close(instant_hiring_confirm_popup)
+		instant_hiring_confirm_popup.queue_free()
+		instant_hiring_confirm_popup = null
+	pending_instant_hiring_job_id = ""
+
+
+func _on_instant_hiring_confirmed():
+	var job_id = pending_instant_hiring_job_id
+	if job_id == "" or ui.employees_manager == null or not ui.employees_manager.has_method("complete_hiring_search_immediately"):
+		return
+	var finance = ui.finance_content if "finance_content" in ui else null
+	var result = ui.employees_manager.complete_hiring_search_immediately(job_id, finance)
+	if not bool(result.get("ok", false)):
+		push_warning(str(result.get("message", "Zamestnanca sa nepodarilo nájsť.")))
+		return
+	hide_instant_hiring_confirm_popup()
+	if finance != null and finance.has_method("refresh_finances"):
+		finance.refresh_finances()
+	call_deferred("_refresh_section")
+	if ui != null and ui.has_method("show_hiring_candidate"):
+		ui.show_hiring_candidate(result.get("candidate", {}))
 
 
 func get_fixed_width() -> float:
@@ -1986,6 +2268,8 @@ func apply_workload_text_color(_label: Label, _status: Dictionary, _row_kind: St
 func get_workload_cell_color(day: Dictionary, status: Dictionary, text: String, row_kind: String) -> Color:
 	if row_kind == "flow":
 		return get_day_color(day)
+	if bool(status.get("deferred_ok", false)):
+		return status.get("color", WORKLOAD_DEFERRED_OK_COLOR)
 	if text.to_lower() == "ok" and not bool(status.get("warning", false)):
 		return WORKLOAD_OK_COLOR
 	if text != "":
@@ -2013,11 +2297,109 @@ func add_hiring_pending_row(employee: Dictionary, days: Array):
 	var name = "hľadá sa"
 	if bool(employee.get("candidate_ready", false)):
 		name = "čaká na potvrdenie"
-	ui.add_grid_label(ui.employees_fixed_grid, name, Vector2(EMPLOYEE_FIXED_WIDTHS[0], EMPLOYEE_ROW_HEIGHT), Color(0.88, 0.88, 0.84), false, false, get_hiring_pending_tooltip(employee), false, 12)
-	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[1], EMPLOYEE_ROW_HEIGHT), Color(0.88, 0.88, 0.84), false)
-	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[2], EMPLOYEE_ROW_HEIGHT), Color(0.88, 0.88, 0.84), true)
+	add_hiring_pending_name_cell(employee, name)
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[1], EMPLOYEE_ROW_HEIGHT), get_hiring_pending_row_color(), false)
+	ui.add_grid_label(ui.employees_fixed_grid, "", Vector2(EMPLOYEE_FIXED_WIDTHS[2], EMPLOYEE_ROW_HEIGHT), get_hiring_pending_row_color(), true)
 	for day in days:
-		ui.add_grid_label(ui.employees_days_grid, "", Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT), get_day_color(day), is_month_start(day))
+		ui.add_grid_label(ui.employees_days_grid, "", Vector2(get_day_width(), EMPLOYEE_ROW_HEIGHT), get_hiring_pending_day_color(day), is_month_start(day))
+
+
+func add_hiring_pending_name_cell(employee: Dictionary, name: String):
+	var panel = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(EMPLOYEE_FIXED_WIDTHS[0], EMPLOYEE_ROW_HEIGHT)
+	panel.tooltip_text = get_hiring_pending_tooltip(employee)
+	panel.add_theme_stylebox_override("panel", make_hiring_pending_cell_style(false))
+	ui.employees_fixed_grid.add_child(panel)
+
+	var row = HBoxContainer.new()
+	row.custom_minimum_size = Vector2(EMPLOYEE_FIXED_WIDTHS[0] - 10, EMPLOYEE_ROW_HEIGHT)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 3)
+	panel.add_child(row)
+
+	var label = Label.new()
+	label.text = name
+	label.custom_minimum_size = Vector2(0, EMPLOYEE_ROW_HEIGHT)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", Color.BLACK)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(label)
+
+	if bool(employee.get("candidate_ready", false)):
+		return
+	var job_id = str(employee.get("id", ""))
+	if job_id == "":
+		return
+	var button = Button.new()
+	button.text = "📢"
+	button.custom_minimum_size = Vector2(26, 24)
+	button.tooltip_text = "nájsť zamestnanca za poplatok"
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 13)
+	apply_instant_hiring_button_style(button)
+	var cost = get_instant_hiring_cost(job_id)
+	button.disabled = cost > 0.0 and not can_afford(cost)
+	button.pressed.connect(Callable(self, "_on_instant_hiring_pressed").bind(job_id))
+	row.add_child(button)
+
+
+func get_hiring_pending_row_color() -> Color:
+	return Color(0.72, 0.72, 0.68)
+
+
+func get_hiring_pending_day_color(day: Dictionary) -> Color:
+	return get_day_color(day).darkened(0.18)
+
+
+func make_hiring_pending_cell_style(thick_left: bool) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = get_employee_schedule_button_color(get_hiring_pending_row_color())
+	style.border_color = Color(0.45, 0.45, 0.42)
+	style.set_border_width_all(1)
+	if thick_left:
+		style.border_width_left = 3
+	style.content_margin_left = 0
+	style.content_margin_right = 0
+	style.content_margin_top = 0
+	style.content_margin_bottom = 0
+	return style
+
+
+func apply_instant_hiring_button_style(button: Button):
+	var normal = make_instant_hiring_button_style(Color(0.17, 0.29, 0.42), Color(0.58, 0.82, 1.0))
+	var hover = make_instant_hiring_button_style(Color(0.22, 0.39, 0.56), Color(0.76, 0.92, 1.0))
+	var pressed = make_instant_hiring_button_style(Color(0.11, 0.20, 0.30), Color(0.42, 0.66, 0.90))
+	var disabled = make_instant_hiring_button_style(Color(0.22, 0.22, 0.22), Color(0.42, 0.42, 0.42))
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", hover)
+	button.add_theme_stylebox_override("disabled", disabled)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color(0.70, 0.70, 0.70))
+
+
+func make_instant_hiring_button_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 2
+	style.content_margin_right = 2
+	style.content_margin_top = 1
+	style.content_margin_bottom = 1
+	return style
 
 
 func is_hiring_pending_row(employee: Dictionary) -> bool:

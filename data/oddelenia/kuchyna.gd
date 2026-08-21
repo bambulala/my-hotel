@@ -225,9 +225,13 @@ func get_workload_tooltip(row_type: String, needed: float, scheduled: float) -> 
 
 
 func format_hours(hours: float) -> String:
+	if zamestnanci != null and zamestnanci.has_method("format_workload_hours"):
+		return str(zamestnanci.format_workload_hours(hours))
 	if zamestnanci != null and zamestnanci.has_method("format_hours"):
 		return str(zamestnanci.format_hours(hours))
 	var rounded = round(hours * 10.0) / 10.0
+	if hours > 0.0 and rounded <= 0.0:
+		rounded = 0.1
 	if is_equal_approx(rounded, round(rounded)):
 		return str(int(round(rounded)))
 	return "%.1f" % rounded
